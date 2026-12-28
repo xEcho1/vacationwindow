@@ -1,6 +1,6 @@
 {
   "name": "vacationwindow",
-  "version": "1.2.0",
+  "version": "1.4.1",
   "description": "Self-hosted family vacation planner",
   "main": "server/index.js",
   "scripts": {

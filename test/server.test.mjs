@@ -75,26 +75,33 @@ test('access request, approval and invitation for a partner and another househol
   const s = await admin.state();
   assert.deepEqual(s.groups, []);
   fam = (await admin.ok('POST', '/groups', { title: 'Familie', titles: true, persons: [] })).id;
-  await admin.ok('PUT', '/persons/' + s.me.person, { name: 'Jonas', household: 'Berger', state: 'BY', works: true, color: '#2563c9' });
-  await admin.ok('PUT', '/persons/' + s.me.person, { name: 'Jonas', household: 'Berger', state: 'BY', works: true, color: '#12805c' });
+  await admin.ok('POST', '/household', { name: 'Berger' });
+  const berger = (await admin.state()).household;
+  assert.deepEqual([berger.name, berger.head, berger.editable], ['Berger', s.me.person, true]);
+  await admin.ok('PUT', '/persons/' + s.me.person, { name: 'Jonas', state: 'BY', works: true, color: '#2563c9' });
+  await admin.ok('PUT', '/persons/' + s.me.person, { name: 'Jonas', state: 'BY', works: true, color: '#12805c' });
   assert.ok(COLORS.includes((await admin.state()).persons[0].color)); // a green one is not accepted
   await out.ok('POST', '/auth/request', { email: 'anna@example.org', name: 'Anna', message: 'Hallo', lang: 'en' });
   await mailTo('jonas@example.org', 'anna@example.org');
   assert.equal((await admin.state()).admin.requests.length, 1);
-  assert.ok((await admin.ok('POST', '/admin/invites', { email: 'anna@example.org', name: 'Anna', household: 'Köln', lang: 'en', group: fam })).sent);
+  assert.ok((await admin.ok('POST', '/admin/invites', { email: 'anna@example.org', name: 'Anna', newHousehold: 'Köln', lang: 'en', group: fam })).sent);
   assert.equal((await admin.state()).admin.requests.length, 0);
-  await admin.ok('POST', '/admin/invites', { email: 'mia@example.org', name: 'Mia', household: 'Berger', lang: 'de', group: fam });
+  await admin.ok('POST', '/admin/invites', { email: 'mia@example.org', name: 'Mia', household: berger.id, lang: 'de', group: fam });
   const m = await mailTo('anna@example.org'); assert.match(m.text, /Accept invitation/);
+  assert.equal((await anna.ok('POST', '/token/peek', { token: tokenIn(m) })).household, 'Köln');
   await anna.ok('POST', '/token/accept', { token: tokenIn(m), name: 'Anna', state: 'NW', lang: 'en' });
   await mia.ok('POST', '/token/accept', { token: tokenIn(await mailTo('mia@example.org')), name: 'Mia', state: 'BY', lang: 'de' });
   assert.equal((await mia.state()).persons.length, 3);
   assert.equal((await mia.state()).admin, undefined);
+  // Jonas runs his household, so Mia is in it directly. Anna is the first in hers and runs it.
+  assert.equal((await mia.state()).household.head, s.me.person); assert.equal((await mia.state()).household.editable, false);
+  assert.equal((await anna.state()).household.head, (await anna.state()).me.person);
 });
 test('shared entries, private titles and edit rights', async () => {
   const j = (await admin.state()).me.person, mi = (await mia.state()).me.person;
   const e = { title: 'Hochzeit', start: `${Y}-06-11`, end: `${Y}-06-13`, persons: [j, mi], impact: 'blocked' };
   const { id: shared } = await admin.ok('POST', '/entries', e);
-  const { id: secret } = await mia.ok('POST', '/entries', { ...e, title: 'Überraschung', note: 'geheim', private: true, persons: [mi] });
+  const { id: secret } = await mia.ok('POST', '/entries', { ...e, title: 'Überraschung', note: 'geheim', share: 'house', persons: [mi] });
   const seen = (await anna.state()).entries;
   assert.deepEqual(seen.find((x) => x.id === shared).persons, [j, mi]);
   assert.equal(JSON.stringify(await anna.state()).includes('Überraschung'), false);
@@ -106,13 +113,13 @@ test('shared entries, private titles and edit rights', async () => {
   await admin.no('end_before_start', 'POST', '/entries', { ...e, end: `${Y}-06-01` });
   await admin.no('no_persons', 'POST', '/entries', { ...e, persons: [999] });
   await admin.no('bad_dates', 'POST', '/entries', { ...e, start: `${Y}-02-30` });
-  await anna.ok('POST', '/persons', { name: 'Kind', household: 'Berger', state: 'NW', school: true });
+  await anna.ok('POST', '/persons', { name: 'Kind', household: (await admin.state()).household.id, state: 'NW', school: true });
   assert.equal((await anna.state()).persons.find((p) => p.name === 'Kind').household, 'Köln'); // cannot move into another household
   await anna.no('not_allowed', 'PUT', '/persons/' + j, { name: 'Hacked' });
   await anna.no('not_allowed', 'POST', '/admin/invites', { email: 'x@y.de', name: 'x' });
 });
 test('calendar link: dates, time zones, series, exceptions and privacy', async () => {
-  const me = (await anna.state()).me.person, c = { name: 'Google', persons: [me], impact: 'blocked', titles: false };
+  const me = (await anna.state()).me.person, c = { name: 'Google', persons: [me], impact: 'blocked', share: 'house' };
   await anna.no('private_address', 'POST', '/calendars', { ...c, url: 'http://127.0.0.1:3226/a.ics' });
   await anna.no('private_address', 'POST', '/calendars', { ...c, url: 'http://localhost:3226/evil' });
   await anna.no('private_address', 'POST', '/calendars', { ...c, url: 'http://[::1]:3226/a.ics' });
@@ -204,6 +211,146 @@ test('organisers without admin rights: new people need an admin', async () => {
   await admin.ok('POST', '/admin/invites', { email: r.email, name: r.name, group: r.group });
   const neu = new Client(); await neu.ok('POST', '/token/accept', { token: tokenIn(await mailTo('neu@example.org')), name: 'Neu', state: 'BY' });
   assert.deepEqual((await neu.state()).groups.map((g) => g.title), ['Kegeln']);
+});
+const LVL = { impact: 'blocked', start: `${Y}-11-02`, end: `${Y}-11-04` };
+const has = async (c, text) => JSON.stringify(await c.state()).includes(text);
+test('sharing: each date for the groups, the household or only the people on it', async () => {
+  const [a, m] = await Promise.all([admin, mia].map((c) => c.state())), j = a.me.person, mi = m.me.person;
+  await admin.ok('PUT', '/groups/' + fam, { title: 'Familie', titles: true, persons: a.groups[0].persons });
+  const back = (await admin.ok('POST', `/groups/${fam}/invite`, { email: 'anna@example.org', name: 'Anna' })); assert.ok(back.asked);
+  await anna.ok('POST', `/groups/${fam}/answer`, { join: true });
+  const { id } = await mia.ok('POST', '/entries', { ...LVL, title: 'Geschenk', note: 'Uhr', persons: [mi], share: 'all' });
+  assert.ok(await has(anna, 'Geschenk')); assert.ok(await has(admin, 'Geschenk'));
+  await mia.ok('POST', `/entries/${id}/share`, { share: 'house' });
+  assert.equal(await has(anna, 'Geschenk'), false); assert.ok(await has(admin, 'Geschenk')); // also gone from the list of changes
+  await mia.ok('POST', `/entries/${id}/share`, { share: 'me' });
+  for (const c of [anna, admin]) {
+    assert.equal(await has(c, 'Geschenk'), false); assert.equal(await has(c, 'Uhr'), false);
+    const e = (await c.state()).entries.find((x) => x.id === id);
+    assert.deepEqual([e.title, e.impact, e.editable, e.share], ['', 'blocked', false, '']); // still busy
+    await c.no('not_allowed', 'PUT', '/entries/' + id, { ...LVL, title: 'X', persons: [mi] }); // not even the admin, who shares the household
+    await c.no('not_allowed', 'DELETE', '/entries/' + id); await c.no('not_allowed', 'POST', `/entries/${id}/share`, { share: 'all' });
+  }
+  // Info counts for nothing, so without its title it does not show at all.
+  await mia.ok('PUT', '/entries/' + id, { ...LVL, impact: 'info', title: 'Geschenk', persons: [mi], share: 'me' });
+  for (const c of [anna, admin]) { const s = await c.state(); assert.equal(s.entries.some((x) => x.id === id), false); assert.equal(s.activity.some((x) => x.start === LVL.start), false); }
+  assert.ok(await has(mia, 'Geschenk'));
+  // The household may edit a shared date, but not open it up.
+  await mia.ok('PUT', '/entries/' + id, { ...LVL, title: 'Geschenk', persons: [mi], share: 'house' });
+  await admin.no('not_allowed', 'POST', `/entries/${id}/share`, { share: 'all' });
+  await admin.ok('PUT', '/entries/' + id, { ...LVL, title: 'Geschenk 2', persons: [mi], share: 'all' });
+  assert.equal((await mia.state()).entries.find((x) => x.id === id).share, 'house');
+  assert.equal(await has(anna, 'Geschenk'), false);
+  await mia.no('bad_input', 'POST', `/entries/${id}/share`, { share: 'everyone' });
+  await mia.ok('DELETE', '/entries/' + id);
+  // The same for single events of a connected calendar.
+  const cal = await mia.ok('POST', '/calendars', { name: 'Datei', persons: [mi], impact: 'blocked', share: 'house', file: ICS });
+  assert.ok(await has(admin, 'Ganztags')); assert.equal(await has(anna, 'Ganztags') && (await anna.state()).entries.some((e) => e.title === 'Ganztags' && e.persons.includes(mi)), false);
+  await mia.ok('POST', `/calendars/${cal.id}/share`, { uid: 'a', share: 'me' });
+  const jo = await admin.state();
+  assert.equal(jo.entries.some((e) => e.title === 'Ganztags' && e.persons.includes(mi)), false); assert.ok(jo.entries.some((e) => e.title === 'Reise' && e.persons.includes(mi)));
+  await mia.ok('POST', `/calendars/${cal.id}/share`, { uid: 'a', share: 'default' });
+  assert.ok((await admin.state()).entries.some((e) => e.title === 'Ganztags' && e.persons.includes(mi)));
+  await admin.no('not_found', 'POST', `/calendars/${cal.id}/share`, { uid: 'a', share: 'all' });
+  await mia.ok('DELETE', '/calendars/' + cal.id);
+  await mia.ok('POST', '/me', { view: { ...m.me.view, share: 'house' } }); assert.equal((await mia.state()).me.view.share, 'house');
+});
+test('people on a date: everyone for themselves, the household admin for anyone, calendars too', async () => {
+  const [a, m] = await Promise.all([admin, mia].map((c) => c.state())), j = a.me.person, mi = m.me.person, an = (await anna.state()).me.person, hid = a.household.id;
+  const { id: kid } = await mia.ok('POST', '/persons', { name: 'Emil', state: 'BY' });
+  // A third household member without any admin rights.
+  const tom = new Client(); await tom.ok('POST', '/token/accept', { token: (await admin.ok('POST', '/admin/invites', { email: 'tom@example.org', name: 'Tom', household: hid, group: fam })).link.split('#')[1], name: 'Tom', state: 'BY' });
+  const to = (await tom.state()).me.person, one = async (c, id) => (await c.state()).entries.find((x) => x.id === id);
+  const D = { title: 'Konzert', start: `${Y}-12-01`, end: `${Y}-12-01`, impact: 'blocked', persons: [mi], share: 'house' }, { id } = await mia.ok('POST', '/entries', D);
+  assert.deepEqual([(await one(mia, id)).assign, (await one(tom, id)).assign, (await one(admin, id)).assign], ['any', 'self', 'any']);
+  await tom.ok('POST', `/entries/${id}/assign`, { persons: [to, kid, j, an] }); // only himself and the child count, and Mia stays
+  assert.deepEqual((await one(mia, id)).persons.sort(), [mi, to, kid].sort());
+  // Being on it now does not make it his: no adding others, no wider sharing, not even through the form.
+  assert.equal((await one(tom, id)).assign, 'self');
+  await tom.no('not_allowed', 'POST', `/entries/${id}/share`, { share: 'all' });
+  await tom.ok('PUT', '/entries/' + id, { ...D, title: 'Konzert Hamburg', persons: [j], share: 'all' });
+  const e = await one(mia, id); assert.deepEqual([e.title, e.share, e.persons], ['Konzert Hamburg', 'house', [mi]]);
+  // The household's admin puts anyone on it, the owner can undo it.
+  await admin.ok('POST', `/entries/${id}/assign`, { persons: [mi, j, to] });
+  assert.deepEqual((await one(mia, id)).persons.sort(), [mi, j, to].sort());
+  await mia.ok('POST', `/entries/${id}/assign`, { persons: [mi] }); await mia.no('no_persons', 'POST', `/entries/${id}/assign`, { persons: [] });
+  // Other households and hidden dates stay out of reach.
+  await anna.no('not_allowed', 'POST', `/entries/${id}/assign`, { persons: [mi, an] });
+  await mia.ok('POST', `/entries/${id}/share`, { share: 'me' });
+  for (const c of [admin, tom]) { assert.equal((await one(c, id)).assign, ''); await c.no('not_allowed', 'POST', `/entries/${id}/assign`, { persons: [mi, j, to] }); }
+  await mia.ok('DELETE', '/entries/' + id);
+  // Someone entered a date for Tom: it is his.
+  const { id: forTom } = await admin.ok('POST', '/entries', { ...D, title: 'Zahnarzt', persons: [to] }); assert.equal((await one(tom, forTom)).own, true); await tom.ok('DELETE', '/entries/' + forTom);
+  // Events of a connected calendar.
+  const cal = await mia.ok('POST', '/calendars', { name: 'Datei', persons: [mi], impact: 'blocked', share: 'house', file: ICS }), ev = async (c, uid) => (await c.state()).entries.find((x) => x.of === cal.id && x.uid === uid);
+  const who = async (c, date) => (await c.state()).entries.filter((x) => x.src === 'cal' && x.start === `${Y}-${date}` && x.persons.includes(mi)).map((x) => x.persons)[0];
+  assert.deepEqual([(await ev(mia, 'a')).assign, (await ev(tom, 'a')).assign, (await ev(admin, 'a')).assign], ['any', 'self', 'any']);
+  await tom.ok('POST', `/calendars/${cal.id}/assign`, { uid: 'a', persons: [to, j] });
+  assert.deepEqual((await who(admin, '03-10')).sort(), [mi, to].sort()); assert.deepEqual(await who(admin, '04-02'), [mi]); // only this event
+  await admin.ok('POST', `/calendars/${cal.id}/assign`, { uid: 'a', persons: [mi, j, an, to] }); assert.deepEqual((await who(mia, '03-10')).sort(), [mi, j, to].sort()); // Anna is not in the household
+  await anna.no('not_found', 'POST', `/calendars/${cal.id}/assign`, { uid: 'a', persons: [an] });
+  await tom.no('not_found', 'POST', `/calendars/${cal.id}/assign`, { uid: 'nix', persons: [to] });
+  await mia.ok('POST', `/calendars/${cal.id}/share`, { uid: 'c', share: 'me' }); assert.equal(await ev(admin, 'c'), undefined); await admin.no('not_found', 'POST', `/calendars/${cal.id}/assign`, { uid: 'c', persons: [mi, j] });
+  // Leaving the household takes Tom off it.
+  await tom.ok('POST', '/household/leave'); assert.deepEqual((await who(mia, '03-10')).sort(), [mi, j].sort());
+  await mia.ok('DELETE', '/calendars/' + cal.id); await mia.ok('DELETE', '/persons/' + kid);
+});
+test('households: request, invitation, one admin, switching and leaving', async () => {
+  const neu = new Client(), [j, mi, an] = (await Promise.all([admin, mia, anna].map((c) => c.state()))).map((s) => s.me.person), H = Object.fromEntries((await mia.state()).households.map((h) => [h.name, h.id]));
+  const mk = await admin.ok('POST', '/admin/invites', { email: 'gast@example.org', name: 'Gast', household: H['Köln'] }); // not the household of the inviting admin
+  assert.equal((await neu.ok('POST', '/token/peek', { token: mk.link.split('#')[1] })).householdAsk, true);
+  await neu.ok('POST', '/token/accept', { token: mk.link.split('#')[1], name: 'Gast', state: 'BY' });
+  let s = await neu.state(); const g = s.me.person;
+  assert.deepEqual([s.household, s.householdRequest.title], [null, 'Köln']); // Anna decides, even about someone the site's admin invited
+  assert.equal(s.persons.length, 1);
+  await mailTo('anna@example.org', 'gast@example.org');
+  assert.deepEqual((await anna.state()).householdAsks.map((r) => [r.who, r.email]), [['Gast', 'gast@example.org']]);
+  assert.deepEqual((await admin.state()).householdAsks, []);
+  for (const c of [admin, mia, neu]) await c.no('not_found', 'POST', '/household/requests/' + g, { household: H['Köln'], join: true });
+  await anna.ok('POST', '/household/requests/' + g, { household: H['Köln'], join: false });
+  assert.equal((await neu.state()).household, null);
+  // One open request at a time.
+  await neu.ok('POST', `/households/${H['Köln']}/join`); await neu.ok('POST', `/households/${H.Berger}/join`);
+  assert.equal((await anna.state()).householdAsks.length, 0); assert.equal((await admin.state()).householdAsks.length, 1); assert.equal((await mia.state()).householdAsks.length, 0);
+  await neu.no('not_found', 'POST', `/households/${H.Berger}/answer`, { join: true }); // not invited
+  await admin.ok('POST', '/household/requests/' + g, { household: H.Berger, join: true });
+  s = await neu.state(); assert.equal(s.household.name, 'Berger'); assert.ok(s.persons.some((p) => p.id === mi));
+  // Members cannot manage it.
+  for (const [m, p, b] of [['PUT', '/household', { name: 'X' }], ['PUT', '/household', { head: g }], ['DELETE', '/household/members/' + mi], ['POST', '/household/invite', { person: an }]]) await neu.no('not_allowed', m, p, b);
+  await admin.no('not_found', 'DELETE', '/household/members/' + an);
+  await admin.ok('DELETE', '/household/members/' + g);
+  s = await neu.state(); assert.equal(s.household, null); assert.equal(s.persons.length, 1);
+  // Handing over, leaving, and coming back without getting the role back.
+  await admin.ok('PUT', '/household', { head: mi }); assert.equal((await admin.state()).household.editable, false);
+  await admin.no('not_allowed', 'PUT', '/household', { name: 'X' });
+  await mia.ok('POST', '/household/leave'); assert.equal((await admin.state()).household.head, j);
+  await mia.ok('POST', `/households/${H.Berger}/join`); await admin.ok('POST', '/household/requests/' + mi, { household: H.Berger, join: true });
+  assert.equal((await mia.state()).household.head, j);
+  // Names are unique, in any spelling.
+  await neu.no('household_taken', 'POST', '/household', { name: 'berger' }); await neu.no('no_name', 'POST', '/household', { name: ' ' });
+  await neu.ok('POST', '/household', { name: 'Gasthaus' });
+  await neu.ok('POST', '/persons', { name: 'Gastkind', state: 'BY' });
+  await neu.no('household_last', 'POST', '/household/leave'); // the child would be left alone
+  await neu.ok('POST', '/calendars', { name: 'Datei', persons: [g, (await neu.state()).persons.find((p) => p.name === 'Gastkind').id], impact: 'blocked', file: ICS });
+  // Invited by the household's admin: the child comes along, the empty household is gone.
+  await anna.ok('POST', '/household/invite', { email: 'gast@example.org', name: 'Gast' });
+  assert.equal((await anna.state()).household.invited.length, 0); // no hint that this address has an account
+  await mailTo('gast@example.org', 'Köln');
+  assert.deepEqual((await neu.state()).householdInvites.map((i) => [i.title, i.by]), [['Köln', 'Anna']]);
+  await neu.ok('POST', `/households/${H['Köln']}/answer`, { join: true });
+  s = await neu.state(); assert.equal(s.household.name, 'Köln'); assert.equal(s.persons.find((p) => p.name === 'Gastkind').household, 'Köln');
+  assert.equal(s.households.some((h) => h.name === 'Gasthaus'), false); assert.equal(s.calendars[0].persons.length, 2);
+  // Out again: the calendar no longer stands for people of the old household.
+  await anna.ok('DELETE', '/household/members/' + g);
+  s = await neu.state(); assert.deepEqual(s.calendars[0].persons, [g]);
+  // New people by email: from a household's admin without admin rights, the site's admin approves and it counts as agreed.
+  assert.deepEqual(await anna.ok('POST', '/household/invite', { email: 'opa@example.org', name: 'Opa' }), { status: 200, asked: true });
+  const r = (await admin.state()).admin.requests.find((x) => x.email === 'opa@example.org'); assert.equal(r.household, H['Köln']);
+  const link = (await admin.ok('POST', '/admin/invites', { email: r.email, name: r.name, household: r.household })).link.split('#')[1], opa = new Client();
+  assert.equal((await opa.ok('POST', '/token/peek', { token: link })).householdAsk, false);
+  await opa.ok('POST', '/token/accept', { token: link, name: 'Opa', state: 'NW' }); assert.equal((await opa.state()).household.name, 'Köln');
+  // An admin of the site cannot move people with an account.
+  await admin.ok('PUT', '/persons/' + g, { name: 'Gast', household: H.Berger, state: 'BY' }); assert.equal((await neu.state()).household, null);
 });
 test('password, sign-in link, and no hints about who is a member', async () => {
   await mia.no('short_password', 'POST', '/me/password', { password: 'kurz' });

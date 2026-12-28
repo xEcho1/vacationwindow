@@ -94,7 +94,7 @@ server.listen(cfg.port, async () => {
   if (!cfg.smtp) console.log('SMTP is not set up. Invitation links are shown to the admin instead of being emailed.');
   if (!get('SELECT 1 FROM users')) {
     if (!cfg.adminEmail) { console.error('Set ADMIN_EMAIL and restart to create the first account.'); return; }
-    const r = await issueInvite({ email: cfg.adminEmail, name: cfg.adminEmail.split('@')[0], household: '', role: 'admin', lang: 'de' });
+    const r = await issueInvite({ email: cfg.adminEmail, name: cfg.adminEmail.split('@')[0], role: 'admin', lang: 'de' });
     console.log(`\nFirst start: open this link to create the admin account${r.sent ? ` (also sent to ${cfg.adminEmail})` : ''}:\n${r.link}\n`);
   }
   cleanup(); refreshSchool(); syncAll();

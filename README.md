@@ -52,7 +52,10 @@ Variables that are not in `docker-compose.yml` have to be added there under `env
 - Anyone can create a group. People with an account are asked before they join. Organisers without admin rights can invite new people by email, but an admin has to approve it.
 - Per group you choose whether members see the titles of dates or only "Busy". Trips of other groups only show as "Busy".
 - Everyone votes for themselves, and for people without an account in their household, such as children. Admins cannot vote for others.
-- Everyone can edit the dates of their own household, admins can edit everyone's. Private titles stay hidden from other households, including admins.
+- People in a household can edit each other's dates. Each household has one admin, who invites people and accepts requests to join, and can hand this role over. Everyone picks a household from a list or adds a new one. All signed-in users see the names of the households in that list, but not who is in them.
+- Everyone can add themselves to the dates of others in their household, or take themselves off again, and the same for people without an account. The household's admin, and whoever a date belongs to, can put anyone on it. This also works for single events of connected calendars, within the household. Dates whose title is hidden from you cannot be changed.
+- For each date, including events from connected calendars, you choose who sees what it is: your groups, only your household, or only the people on it. Everyone else sees "Busy", and does not see info-only dates at all. Setup > "What I share" lists all your coming dates.
+- Admins of the site can edit dates that are shared with groups, but do not see hidden titles and cannot put people with an account into a household.
 
 ## Calendars
 

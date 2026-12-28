@@ -6,6 +6,7 @@ import { S, ui, act, person, inGroup, vacations, yearSpan, shareUrl } from './st
 import { freePeriods } from './free.js';
 import { chips, peoplePicker, answersFor } from './entries.js';
 import { inviteResult } from './setup.js';
+import { householdCards } from './households.js';
 
 const go = (hash) => { location.hash = hash; };
 const waiting = (g) => S.all.proposals.filter((p) => p.group === g.id && p.status === 'open' && p.persons.includes(S.all.me.person) && !p.votes[S.all.me.person]).length;
@@ -43,9 +44,9 @@ function invitation(g) {
 }
 
 export function homeView() {
-  const { groups, invited } = S.all;
+  const { groups, invited } = S.all, cards = [...householdCards(), ...invited.map(invitation)];
   return h('main.home',
-    invited.length > 0 && h('ul.invites', invited.map(invitation)),
+    cards.length > 0 && h('ul.invites', cards),
     groups.length > 0 ? [h('ul.groups', groups.map(card)),
       h('div.homelegend', { 'aria-hidden': 'true' }, h('span', h('i.sf'), t('allFree')), h('span', h('i.sv'), t('fixed')), h('span', h('i.so'), t('inVote')))] : !invited.length && h('p.hello', t('noGroups')),
     h('div.acts.newg', h('button', { type: 'button', class: groups.length ? '' : 'main', onclick: () => editGroup() }, icon('plus'), t('newGroup'))));

@@ -1,7 +1,7 @@
 import { h } from './ui.js';
 import { t, monthName, weekdays, shortRange, fullDate, dayNo } from './i18n.js';
 import { ymd, weekday, daysInMonth, parts, today } from './shared/dates.js';
-import { busyMap, RANK } from './shared/busy.js';
+import { busyMap } from './shared/busy.js';
 import { abbr } from './shared/holidays.js';
 import { S, ui, shown, showSchool, calendarInfo, schoolIn, vacations, yearSpan, short, person } from './store.js';
 import { freePeriods, needsLeave, kindText } from './free.js';
@@ -66,7 +66,7 @@ export function yearView() {
     const [prev, next] = [x.prev, x.next].map((o) => (o && top(o) < foot(x) && foot(o) > top(x) ? o : null));
     // At a step the taller segment keeps its gap to the day line and the lower one reaches over to it.
     // With an outlined (movable) bar it also covers the piece of that border between them.
-    const over = !g.hol && g.s.impact === 'movable' ? 1.5 : 0.3; // --q in the stylesheet
+    const soft = !g.hol && g.s.impact !== 'blocked', over = soft ? 1.5 : 0.3; // --q in the stylesheet
     const joinL = !!prev && x.n >= prev.n, joinR = !!next && x.n > next.n;
     const left = joinL ? `calc(-${over}px - var(--bw,1px) - ${edge(x.from - 1, true)})` : edge(x.from), right = joinR ? `calc(-${over}px - var(--bw,1px) - ${edge(x.to + 1)})` : edge(x.to, true);
     // Step at each corner (top left, top right, bottom right, bottom left): null at the end of the bar, above 0 an outer corner,
@@ -79,7 +79,7 @@ export function yearView() {
     let kids;
     if (g.hol) { const w = g.hol.short.split(' '); kids = [kid([g.hol.name, g.hol.short, w.length > 1 ? w.map((x) => x[0]).join('') : g.hol.short.slice(0, 3)])]; }
     else kids = g.s.persons.map((id) => kid([person(id).name, short(id)], many ? person(id).color : null));
-    const cls = g.hol ? 'hol' : `r${RANK[g.s.impact]}${many ? ' many' : ''}${g.s.kind === 'vacation' ? ' trip' : ''}`;
+    const cls = g.hol ? 'hol' : `${soft ? 'r2' : 'r3'}${many ? ' many' : ''}${g.s.kind === 'vacation' ? ' trip' : ''}`;
     const past = g.to < now ? ' past' : '', box = { '--w': x.to - x.from + 1, '--l': left, '--e2': right, '--r': x.j + 1, '--c': !g.hol && !many ? person(g.s.persons[0]).color : null };
     const el = h('i.blk', { ...box, class: cls + past + (joinL ? ' jl' : '') + (joinR ? ' jr' : ''), '--rad': round }, x === g.host && kids);
     if (x === g.host) blocks.push(el);
@@ -106,7 +106,7 @@ export function yearView() {
   const cell = (d) => {
     const i = d - from, inf = info.get(d), wk = weekday(d);
     const ranks = people.map((p) => busy.get(p.id)[i]);
-    const away = people.filter((_, k) => ranks[k] === 3), maybe = people.filter((_, k) => ranks[k] === 2);
+    const away = people.filter((_, k) => ranks[k] === 3), maybe = people.filter((_, k) => ranks[k] === 2), infos = people.filter((_, k) => ranks[k] === 1);
     const cls = ['day'], win = ui.mark && d >= ui.mark.start && d <= ui.mark.end;
     if (wk > 4) cls.push('we');
     if (inf?.pub.length) cls.push('pub');
@@ -116,7 +116,7 @@ export function yearView() {
     if (fr) cls.push('free', leave(d) ? 'leave' : '');
     if (win) cls.push('win', d === ui.mark.start || wk === 0 || parts(d).d === 1 ? 'ws' : '', d === ui.mark.end || wk === 6 || parts(d + 1).d === 1 ? 'we2' : '');
     for (const v of vac) if (v.status === 'open' && d >= v.a && d <= v.b) cls.push('prop');
-    const label = [fullDate(d), ...(inf?.pub || []).map((p) => p.name), away.length ? `${t('blocked')}: ${away.map((p) => p.name).join(', ')}` : '', maybe.length ? `${t('movable')}: ${maybe.map((p) => p.name).join(', ')}` : '', fr ? kindText(fr) : '', fr && leave(d) ? t('leaveDay') : ''].filter(Boolean).join('. ');
+    const label = [fullDate(d), ...(inf?.pub || []).map((p) => p.name), away.length ? `${t('blocked')}: ${away.map((p) => p.name).join(', ')}` : '', maybe.length ? `${t('movable')}: ${maybe.map((p) => p.name).join(', ')}` : '', infos.length ? `${t('info')}: ${infos.map((p) => p.name).join(', ')}` : '', fr ? kindText(fr) : '', fr && leave(d) ? t('leaveDay') : ''].filter(Boolean).join('. ');
     const gs = starts.get(d), lanes = gs && h('span.lanes', { '--n': gs[0].n }, gs.map(block));
     const props = { type: 'button', class: cls.filter(Boolean).join(' '), 'data-d': d, tabindex: d === (y === parts(now).y ? now : from) ? 0 : -1, title: label, 'aria-label': label };
     if (inf?.school.length) props['--s'] = Math.round(35 + 65 * new Set(inf.school.map((x) => x.state)).size / nStates) + '%';
@@ -166,5 +166,5 @@ export function yearView() {
 
 export function legend() {
   const v = S.data.me.view;
-  return h('div.legend', h('span', h('i.lb'), t('blocked')), h('span', h('i.lm'), t('movable')), showSchool() && v.states.length > 0 && h('span', h('i.ls'), t('holidaysIn') + ' ' + v.states.map(abbr).join(', ')), v.public && h('span', h('i.lp', '3'), t('pubDays')), h('span', h('i.lf'), t('allFree')), h('span', h('i.lv'), t('leaveDay')));
+  return h('div.legend', h('span', h('i.lb'), t('blocked')), h('span', h('i.lm'), t('movableInfo')), showSchool() && v.states.length > 0 && h('span', h('i.ls'), t('holidaysIn') + ' ' + v.states.map(abbr).join(', ')), v.public && h('span', h('i.lp', '3'), t('pubDays')), h('span', h('i.lf'), t('allFree')), h('span', h('i.lv'), t('leaveDay')));
 }

@@ -41,7 +41,7 @@ export function currentUser(req, res) {
   const s = get('SELECT * FROM sessions WHERE hash = ?', hash(t));
   if (!s || Date.now() - s.seen > LIFE) return null;
   if (Date.now() - s.seen > DAY) { run('UPDATE sessions SET seen = ? WHERE hash = ?', Date.now(), s.hash); setCookie(res, t, LIFE / 1000); }
-  return get('SELECT u.*, p.household FROM users u LEFT JOIN persons p ON p.id = u.person_id WHERE u.id = ?', s.user_id);
+  return get('SELECT u.*, p.household_id FROM users u LEFT JOIN persons p ON p.id = u.person_id WHERE u.id = ?', s.user_id);
 }
 
 const buckets = new Map();

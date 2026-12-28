@@ -17,16 +17,34 @@ export const mine = () => S.all.persons.filter((p) => p.id === S.all.me.person |
 /** People the user answers for: themselves, and whoever in their household has no account. */
 export const answersFor = () => mine().filter((id) => id === S.all.me.person || !person(id).login);
 
+/** Who sees what a date is. The household only appears for people who are in one. */
+export const shareLevels = (now) => ['all', 'house', 'me'].filter((k) => k !== 'house' || k === now || S.all.me.household);
+const SHARE_HINT = { all: 'shareAllH', house: 'shareHouseH', me: 'shareMeH' };
+export function shareChoice(value) {
+  const line = h('p.dim.phoneonly', t(SHARE_HINT[value])); // narrow screens have no room for the hints in the buttons
+  const el = choice(t('shareQ'), shareLevels(value).map((k) => [k, t('share.' + k), t(SHARE_HINT[k])]), value, (k) => { line.textContent = t(SHARE_HINT[k]); el.onpick?.(); }, 'imp');
+  el.append(line);
+  return el;
+}
+/** The same as a list that saves at once. e: an own entry, or an event from one of the user's calendars. */
+export function shareSelect(e, after) {
+  const cal = e.src === 'cal' && S.all.calendars.find((c) => c.id === e.cal), now = cal && !e.shareSet ? 'default' : e.share;
+  return h('select', { 'aria-label': t('shareQ'), onchange: guard(async (x) => {
+    await act('POST', cal ? `/calendars/${cal.id}/share` : `/entries/${e.id}/share`, { uid: e.uid, share: x.target.value });
+    toast(t('saved')); after?.();
+  }) }, cal && h('option', { value: 'default', selected: now === 'default' }, t('shareCal', { s: t('share.' + cal.share) })), shareLevels(e.share).map((k) => h('option', { value: k, selected: k === now }, t('share.' + k))));
+}
+
 /** Checkboxes for people, grouped by household. */
-export function peoplePicker(selected, legend, hint, allowed = () => true, from = S.data.persons) {
+export function peoplePicker(selected, legend, hint, allowed = () => true, from = S.data.persons, locked = () => false) {
   const set = new Set(selected), el = h('fieldset.people', h('legend', legend), hint && h('small', hint));
   const boxes = new Map();
   const sync = () => { for (const [id, b] of boxes) b.checked = set.has(id); };
   for (const [name, list] of households(from)) {
     const ps = list.filter(allowed);
     if (!ps.length) continue;
-    el.append(h('div.hh', name && ps.length > 1 && h('button.hhn', { type: 'button', onclick: () => { const on = !ps.every((p) => set.has(p.id)); ps.forEach((p) => (on ? set.add(p.id) : set.delete(p.id))); sync(); } }, name),
-      ps.map((p) => { const b = h('input', { type: 'checkbox', checked: set.has(p.id), onchange: () => (b.checked ? set.add(p.id) : set.delete(p.id)) }); boxes.set(p.id, b); return h('label.pick', { '--c': p.color }, b, h('span', p.name)); })));
+    el.append(h('div.hh', name && ps.length > 1 && h('button.hhn', { type: 'button', onclick: () => { const free = ps.filter((p) => !locked(p)), on = !free.every((p) => set.has(p.id)); free.forEach((p) => (on ? set.add(p.id) : set.delete(p.id))); sync(); } }, name),
+      ps.map((p) => { const b = h('input', { type: 'checkbox', checked: set.has(p.id), disabled: locked(p), onchange: () => (b.checked ? set.add(p.id) : set.delete(p.id)) }); boxes.set(p.id, b); return h('label.pick', { '--c': p.color }, b, h('span', p.name)); })));
   }
   el.get = () => [...set];
   return el;
@@ -40,19 +58,22 @@ export function dateFields(a, b) {
   return { el: h('div.two', field(t('from'), s), field(t('to'), e)), get: () => ({ start: s.value, end: e.value }) };
 }
 
-export const entryText = (e, a = toDay(e.start), b = toDay(e.end)) => `${e.private ? t('privEntry') : e.title}: ${rangeText(a, b, true)} (${names(e.all || e.persons)})\n${shareUrl(at(e.start.slice(0, 4)))}`;
+export const entryText = (e, a = toDay(e.start), b = toDay(e.end)) => `${(e.share ?? 'all') === 'all' && e.title ? e.title : t('privEntry')}: ${rangeText(a, b, true)} (${names(e.all || e.persons)})\n${shareUrl(at(e.start.slice(0, 4)))}`;
 
 export function openEntry(entry, preset = {}) {
   const me = S.data.me, d0 = preset.start ?? today();
-  const e = entry || { title: '', start: toIso(d0), end: toIso(preset.end ?? d0), impact: 'blocked', persons: me.person ? [me.person] : [], note: '', yearly: false, private: false };
+  const e = entry || { title: '', start: toIso(d0), end: toIso(preset.end ?? d0), impact: 'blocked', persons: me.person ? [me.person] : [], note: '', yearly: false, share: S.all.me.view.share, own: true, assign: 'any' };
   dialog(t(entry ? 'editEntry' : 'addEntry'), (close) => {
     const title = h('input', { type: 'text', value: e.title, maxlength: 120, placeholder: t('titlePh'), autocomplete: 'off' });
     const dates = dateFields(toDay(e.start), toDay(e.end)), own = mine(), group = new Set([...S.data.persons.map((p) => p.id), ...own]), known = e.all || e.persons;
-    const from = S.all.persons.filter((p) => group.has(p.id) || known.includes(p.id)), who = peoplePicker(known, t('who'), from.length > 1 && t('whoHint'), undefined, from);
-    const imp = choice(t('impact'), ['blocked', 'movable', 'info'].map((k) => [k, t(k), t(k + 'H')]), e.impact, null, 'imp');
-    const yearly = check(t('yearly'), e.yearly), priv = check(t('priv'), e.private, t('privH')), note = h('textarea', { rows: 2, maxlength: 1000, value: e.note });
-    return form([field(t('title'), title), dates.el, who, imp, yearly, priv, field(t('note'), note)], t('save'), async () => {
-      const b = { title: title.value, ...dates.get(), persons: who.get(), impact: imp.value, yearly: yearly.input.checked, private: priv.input.checked, note: note.value };
+    const from = S.all.persons.filter((p) => group.has(p.id) || known.includes(p.id)), who = peoplePicker(known, t('who'), from.length > 1 && t('whoHint'), undefined, from, lockFor(e));
+    const imp = choice(t('impact'), ['blocked', 'movable', 'info'].map((k) => [k, t(k), t(k + 'H')]), e.impact, () => more(), 'imp');
+    const yearly = check(t('yearly'), e.yearly), sh = e.own && shareChoice(e.share), note = h('textarea', { rows: 2, maxlength: 1000, value: e.note });
+    const hidden = h('p.dim', t('shareInfo')), more = () => { hidden.hidden = !sh || imp.value !== 'info'; };
+    if (sh) sh.onpick = more;
+    more();
+    return form([field(t('title'), title), dates.el, who, e.assign === 'self' && h('p.dim', t('assignSelf')), imp, sh ? [sh, hidden] : h('p.dim', t('shareFixedH', { s: t('share.' + e.share) })), yearly, field(t('note'), note)], t('save'), async () => {
+      const b = { title: title.value, ...dates.get(), persons: who.get(), impact: imp.value, yearly: yearly.input.checked, share: sh ? sh.value : e.share, note: note.value };
       await act(entry ? 'PUT' : 'POST', '/entries' + (entry ? '/' + entry.id : ''), b);
       close();
       toast(t('saved'), waLink(entryText(b), t('shareShort')));
@@ -60,18 +81,48 @@ export function openEntry(entry, preset = {}) {
   });
 }
 
+/** All coming dates of the user, each with who sees what it is. */
+export function openSharing() {
+  const now = today(), seen = new Set();
+  const list = S.all.entries.filter((e) => (e.src === 'own' ? e.own : e.cal && !e.hidden) && (e.yearly || toDay(e.end) >= now)).sort((a, b) => (a.start < b.start ? -1 : 1))
+    .filter((e) => { const k = e.src === 'cal' && `${e.cal}|${e.uid}`; return !k || (!seen.has(k) && seen.add(k)); }); // a series counts once
+  dialog(t('sharePick'), () => (list.length ? [h('p.dim', t('shareInfo')), h('ul.cals.shares', list.map((e) => h('li', h('div', h('b', e.title), ' ', chips(e.persons), h('p.dim', e.yearly ? t('yearly') : rangeText(toDay(e.start), toDay(e.end), true))), shareSelect(e))))] : h('p.dim', t('shareNone'))));
+}
+
+/** Without the right to put others on a date, only the user's own names can be changed. */
+const lockFor = (e) => (p) => e.assign === 'self' && !answersFor().includes(p.id);
+const assign = (e, persons) => act('POST', e.src === 'cal' ? `/calendars/${e.of}/assign` : `/entries/${e.id}/assign`, { uid: e.uid, persons });
+/** Buttons to join or leave a date, or to change who is on it. */
+function assignButtons(e, close) {
+  if (!e.assign || (e.src !== 'cal' && e.src !== 'own')) return null;
+  const me = S.all.me.person, on = e.all || e.persons, there = on.includes(me), own = mine();
+  const from = S.all.persons.filter((p) => on.includes(p.id) || own.includes(p.id) || (e.src === 'own' && e.assign === 'any' && S.data.persons.some((x) => x.id === p.id)));
+  const more = from.some((p) => p.id !== me && !lockFor(e)(p));
+  const change = () => { close(); dialog(t('assignQ'), (shut) => {
+    const who = peoplePicker(on, t('who'), null, undefined, from, lockFor(e));
+    return form([e.title && h('p', h('b', e.title)), who, e.assign === 'self' && h('p.dim', t('assignSelf')), e.src === 'cal' && h('p.dim', t('assignCal'))], t('save'), async () => { await assign(e, who.get()); shut(); toast(t('saved')); });
+  }, 'small'); };
+  return h('div.acts.left.assign',
+    me && !(there && on.length === 1) && h('button', { type: 'button', onclick: guard(async () => { await assign(e, there ? on.filter((p) => p !== me) : [...on, me]); close(); toast(t(there ? 'leftDate' : 'joinedDate')); }) }, t(there ? 'leaveDate' : 'joinDate')),
+    more && h('button', { type: 'button', onclick: change }, icon('group'), t('assignBtn')));
+}
+/** Why a date has no edit button. */
+const whyNot = (e) => e.src !== 'trip' && !e.editable && h('p.dim', !e.title ? t('whyHidden') : e.src !== 'cal' ? t('whyOther') : e.cal ? t('whyCal', { n: S.all.calendars.find((c) => c.id === e.cal)?.name }) : t('whyCalOther'));
+
 /** What an appointment's page shows under its name: people, dates, how it counts. */
 function details(s, close) {
   const e = s.ref, trip = s.kind === 'vacation', going = trip ? e.persons.filter((p) => e.votes[p] !== 'no') : e.persons;
   return [
     h('p', chips(going, true)),
+    !trip && assignButtons(e, close),
     h('p.big', rangeText(s.start, s.end, true)),
     h('p.how', badge(trip ? 'fixed' : e.impact), !trip && t(e.impact + 'H')),
     e.note && h('p', e.note),
-    e.src === 'cal' && h('p.dim', t('fromCal')),
+    !trip && whyNot(e),
     e.src === 'trip' && h('p.dim', e.of ? t('ofGroup', { t: e.of }) : t('otherTrip')),
     e.cal ? field(t('ruleQ'), h('select', { onchange: guard(async (x) => { await act('POST', `/calendars/${e.cal}/rule`, { uid: e.uid, impact: x.target.value }); close(); toast(t('saved')); }) },
       [['', '–'], ['default', t('ruleDefault')], ['blocked', t('blocked')], ['movable', t('movable')], ['info', t('info')], ['hidden', t('ruleHidden')]].map(([v, l]) => h('option', { value: v, disabled: !v, selected: v === (e.hidden ? 'hidden' : '') }, l)))) : null,
+    e.cal && !e.hidden ? field(t('shareQ'), shareSelect(e, close)) : null,
   ];
 }
 
@@ -81,8 +132,7 @@ const named = (d, s) => { d.classList.add('named'); if (s.kind !== 'vacation' &&
 /** Opens an entry, an imported event or an agreed vacation. */
 export function openSpan(s) {
   if (s.kind === 'vacation') location.hash = 'p-' + s.ref.id;
-  else if (s.ref.editable) openEntry(s.ref);
-  else named(dialog(titleOf(s), (close) => details(s, close), 'small'), s);
+  else named(dialog(titleOf(s), (close) => [details(s, close), s.ref.editable && h('div.acts', h('button.main', { type: 'button', onclick: () => { close(); openEntry(s.ref); } }, t('edit')))], 'small'), s);
 }
 
 export const spanRow = (s, before) => h('li', h('button.row', { type: 'button', class: (s.ref.hidden ? 'hid ' : '') + s.impact, onclick: () => { before?.(); openSpan(s); } },
@@ -105,7 +155,7 @@ export function openDay(d) {
       details(one, close),
       h('section.onday', h('h3', fullDate(d)), day, who),
       periodBlock(d, close),
-      h('div.acts', add, (one.ref.editable || one.kind === 'vacation') && h('button.main', { type: 'button', onclick: () => { close(); openSpan(one); } }, t(one.kind === 'vacation' ? 'votes' : 'edit'))),
+      h('div.acts', add, (one.ref.editable || one.kind === 'vacation') && h('button.main', { type: 'button', onclick: () => { close(); if (one.kind === 'vacation') openSpan(one); else openEntry(one.ref); } }, t(one.kind === 'vacation' ? 'votes' : 'edit'))),
     ];
     const period = periodBlock(d, close);
     return [day, list.length ? h('ul.rows', list.map((s) => spanRow(s, close))) : !period && h('p.dim', t('dayEmpty')), who, period, h('div.acts', add)];

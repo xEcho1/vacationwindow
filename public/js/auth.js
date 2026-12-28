@@ -50,7 +50,7 @@ export async function tokenView(token, done) {
     passwordForm(done), i.smtp !== false && h('button.quiet.wide', { type: 'button', onclick: done }, t('later')));
   const draw = () => {
     const name = h('input', { type: 'text', maxlength: 60, value: i.name || '', autocomplete: 'name' }), st = stateSelect(i.state);
-    frame(draw, h('h1', t('welcome', { t: i.title })), h('p', t('welcomeH')), form([field(t('name'), name), field(t('state'), st, t('stateH'))], t('join'), async () => { await api('POST', '/token/accept', { token, name: name.value, state: st.value, lang }); history.replaceState(null, '', '/'); secure(); }));
+    frame(draw, h('h1', t('welcome', { t: i.title })), h('p', t('welcomeH')), i.household && h('p', t(i.householdAsk ? 'hhJoinAsk' : 'hhJoinNew', { t: i.household })), form([field(t('name'), name), field(t('state'), st, t('stateH'))], t('join'), async () => { await api('POST', '/token/accept', { token, name: name.value, state: st.value, lang }); history.replaceState(null, '', '/'); secure(); }));
   };
   return draw();
 }

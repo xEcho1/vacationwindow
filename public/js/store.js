@@ -22,7 +22,7 @@ export function scope(g) {
   const a = S.all;
   if (!g) return a;
   const has = new Set(g.persons), part = (x) => ({ ...x, all: x.persons, persons: x.persons.filter((p) => has.has(p)) });
-  const trips = a.proposals.filter((p) => p.group !== g.id && p.status === 'fixed').map((p) => ({ id: 0, src: 'trip', title: p.title, note: '', start: p.start, end: p.end, impact: 'blocked', private: false, yearly: false, editable: false,
+  const trips = a.proposals.filter((p) => p.group !== g.id && p.status === 'fixed').map((p) => ({ id: 0, src: 'trip', title: p.title, note: '', start: p.start, end: p.end, impact: 'blocked', yearly: false, editable: false,
     persons: p.persons.filter((x) => p.votes[x] !== 'no'), of: a.groups.find((x) => x.id === p.group)?.title }));
   return { ...a, persons: a.persons.filter((p) => has.has(p.id)), entries: [...a.entries, ...trips].map(part).filter((e) => e.persons.length), proposals: a.proposals.filter((p) => p.group === g.id),
     activity: a.activity.filter((x) => (x.group ? x.group === g.id : x.persons.some((p) => has.has(p)))), sharedUpTo: g.sharedUpTo };

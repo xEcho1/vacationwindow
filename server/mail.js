@@ -37,6 +37,13 @@ export const sendAdded = (u, group, by, url) => (u.lang === 'en'
   ? send(u.email, `${by} invites you to "${group}"`, [`${by} would like to plan a trip with you in the group "${group}".`, 'Once you join, the others in the group see when you are busy.'], { label: 'View invitation', url })
   : send(u.email, `${by} lädt dich in „${group}“ ein`, [`${by} möchte mit dir in der Gruppe „${group}“ eine Reise planen.`, 'Wenn du beitrittst, sehen die anderen in der Gruppe, wann du belegt bist.'], { label: 'Einladung ansehen', url }));
 
+export const sendHouseholdInvite = (u, name, by, url) => (u.lang === 'en'
+  ? send(u.email, `${by} invites you to the household "${name}"`, [`${by} would like you to join the household "${name}".`, 'People in a household can edit each other\'s dates and see what they are, except for dates kept to the people on them.'], { label: 'View invitation', url })
+  : send(u.email, `${by} lädt dich in den Haushalt „${name}“ ein`, [`${by} möchte dich in den Haushalt „${name}“ aufnehmen.`, 'Im selben Haushalt könnt ihr gegenseitig Termine bearbeiten und seht, worum es geht. Ausgenommen sind Termine, die nur für die Eingetragenen sichtbar sind.'], { label: 'Einladung ansehen', url }));
+export const sendHouseholdRequest = (u, name, who, email, url) => (u.lang === 'en'
+  ? send(u.email, `${who} would like to join the household "${name}"`, [`${who} (${email}) asks to join the household "${name}". Only accept people you know: members can edit each other's dates and see what they are.`], { label: 'Review request', url })
+  : send(u.email, `${who} möchte in den Haushalt „${name}“`, [`${who} (${email}) möchte in den Haushalt „${name}“ aufgenommen werden. Nimm nur Personen an, die du kennst: Mitglieder können gegenseitig Termine bearbeiten und sehen, worum es geht.`], { label: 'Anfrage ansehen', url }));
+
 export const sendLogin = (u, url) => (u.lang === 'en'
   ? send(u.email, `Sign in to ${settings().title}`, ['Use this link to sign in on this device. It works once and is valid for 20 minutes.', 'If you did not ask for it, you can ignore this email.'], { label: 'Sign in', url })
   : send(u.email, `Anmelden bei ${settings().title}`, ['Mit diesem Link meldest du dich auf diesem Gerät an. Er funktioniert einmal und ist 20 Minuten gültig.', 'Falls du ihn nicht angefordert hast, kannst du diese E-Mail ignorieren.'], { label: 'Anmelden', url }));
