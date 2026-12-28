@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Vacationwindow Demo</title>
+<meta name="claude:search" content="Clickable demo of a self-hosted family vacation planner with made-up people and dates. Groups for different trips, each with its own calendar and votes. Shows a full year as twelve month tiles, who is busy when, German school and public holidays per federal state, automatic vacation suggestions and voting. In German and English, for desktop and phone.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<style>.demo{background:#ffd437;color:#10262c;font-size:.88rem;padding:5px 12px;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;justify-content:center;text-align:center}.demo label{display:inline-flex;align-items:center;gap:8px;font-weight:650;white-space:nowrap}.demo select{width:auto;min-height:36px;padding:.2em .5em;background:#fff;color:#10262c;border-color:#10262c}</style>
+</head>
+<body><div class="demo"><label><span id="asl">Demo ansehen als</span> <select id="as"></select></label><span>Demo mit erfundenen Personen und Terminen. Änderungen werden nicht gespeichert. / Demo with made-up people and dates. Changes are not saved.</span></div><div id="app"></div><div id="toasts" role="status" aria-live="polite"></div>
+<script type="module" src="demo.js"></script></body>
+</html>

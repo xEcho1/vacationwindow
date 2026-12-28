@@ -1,0 +1,47 @@
+# Portainer: Stacks > Add stack > Web editor. Paste this file, then fill in the
+# values under "Environment variables" (see stack.env.example).
+services:
+  vacationwindow:
+    image: vacationwindow:latest
+    pull_policy: never # built on this server, not on Docker Hub
+    container_name: vacationwindow
+    restart: unless-stopped
+    environment:
+      BASE_URL: https://${DOMAIN:?Set the domain, for example calendar.example.org}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set your email address}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      ALLOW_PRIVATE_CALENDAR_HOSTS: ${ALLOW_PRIVATE_CALENDAR_HOSTS:-}
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - vacationwindow-data:/data
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.calendar.rule=Host(`${DOMAIN}`)"
+      - "traefik.http.routers.calendar.entrypoints=web"
+      - "traefik.http.routers.calendar-https.tls=true"
+      - "traefik.http.routers.calendar-https.tls.certresolver=cloudflare"
+      - "traefik.http.routers.calendar-https.rule=Host(`${DOMAIN}`)"
+      - "traefik.http.routers.calendar-https.entrypoints=websecure"
+      - "traefik.http.services.calendar.loadbalancer.server.port=3000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+
+volumes:
+  vacationwindow-data:
+
+# The Docker network that Traefik is in.
+networks:
+  proxy:
+    external: true
+    name: ${TRAEFIK_NETWORK:?Set the name of the Docker network Traefik is in}
