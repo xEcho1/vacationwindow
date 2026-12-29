@@ -21,6 +21,18 @@ export function openProposal(r, persons) {
   });
 }
 
+const ANSWERS = ['yes', 'maybe', 'no'], MARK = { yes: '✓', maybe: '?', no: '✕' };
+/** The result as one bar per answer with the names below, then the votes this user can cast. */
+function result(p, own) {
+  const of = (v) => p.persons.filter((x) => (p.votes[x] || 'open') === v), n = p.persons.length, open = of('open');
+  const mine = p.status === 'open' ? p.persons.filter((x) => own.has(x)) : [];
+  return [
+    h('div.vhead', h('h3', t('result')), h('span', t('voted', { a: n - open.length, n }))),
+    h('ul.tally', ANSWERS.map((v) => { const who = of(v); return h('li', { class: v }, h('span', h('i.mk', { 'aria-hidden': 'true' }, MARK[v]), t(v)), h('span.vbar', h('i', { '--w': `${who.length / n * 100}%` })), h('b', String(who.length)), who.length > 0 && h('div', chips(who, true))); })),
+    open.length > 0 && h('p.missing', h('span', t('noAnswer')), chips(open, true)),
+    mine.length > 0 && h('div.ballot', h('h3', t('yourVote')), mine.map((x) => h('div.mine', h('span', person(x).name), h('div.seg', { role: 'group', 'aria-label': person(x).name }, ANSWERS.map((v) => h('button', { type: 'button', class: v, 'aria-pressed': String(p.votes[x] === v), onclick: guard(() => act('POST', `/proposals/${p.id}/vote`, { person: x, value: p.votes[x] === v ? null : v })) }, t(v)))))))];
+}
+
 export function votesPanel(focusId) {
   const list = [...S.data.proposals].sort((a, b) => (a.status === b.status ? (a.start < b.start ? -1 : 1) : a.status === 'open' ? -1 : 1));
   const own = new Set(answersFor());
@@ -29,12 +41,11 @@ export function votesPanel(focusId) {
     h('div.acts.first', h('button', { type: 'button', onclick: () => openProposal({ start: d, end: d + 8 }, S.data.persons.map((p) => p.id)) }, icon('plus'), t('newVote'))),
     !list.length && h('p.dim', t('noVotes')),
     list.map((p) => {
-      const of = (v) => p.persons.filter((x) => (p.votes[x] || 'open') === v), a = toDay(p.start), b = toDay(p.end);
+      const a = toDay(p.start), b = toDay(p.end);
       return h('article.vote', { id: 'p-' + p.id, class: p.status + (focusId === p.id ? ' on' : '') },
         h('button.wh', { type: 'button', onclick: () => { ui.mark = { start: a, end: b }; if (parts(a).y !== ui.year) { ui.year = parts(a).y; changed(); } changed.mark?.(true); } }, h('b', p.title), h('span', rangeText(a, b, parts(a).y !== ui.year) + ', ' + t('days', { n: b - a + 1 })), p.status === 'fixed' && h('span.ok', t('fixed'))),
         p.note && h('p', p.note),
-        h('dl.tally', ['yes', 'maybe', 'no', 'open'].map((v) => of(v).length > 0 && h('div', { class: v }, h('dt', `${t(v)} ${of(v).length}`), h('dd', chips(of(v), of(v).length < 5))))),
-        p.status === 'open' && p.persons.filter((x) => own.has(x)).map((x) => h('div.mine', h('span', person(x).name), h('div.seg', { role: 'group', 'aria-label': person(x).name }, ['yes', 'maybe', 'no'].map((v) => h('button', { type: 'button', class: v, 'aria-pressed': String(p.votes[x] === v), onclick: guard(() => act('POST', `/proposals/${p.id}/vote`, { person: x, value: p.votes[x] === v ? null : v })) }, t(v)))))),
+        ...result(p, own),
         h('div.acts', waLink(voteText(p), t('shareShort'), 'quiet slim'), p.editable && [
           h('button.quiet.slim.red', { type: 'button', onclick: guard(async () => { if (await ask(t('delVoteQ', { n: p.title }), t('del'))) { ui.mark = null; await act('DELETE', '/proposals/' + p.id); } }) }, t('del')),
           p.status === 'open' ? h('button.slim', { type: 'button', onclick: guard(async () => { await act('PUT', '/proposals/' + p.id, { status: 'fixed' }); toast(t('fixedT'), waLink(voteText({ ...p, status: 'fixed' }), t('shareShort'))); }) }, t('fix'))

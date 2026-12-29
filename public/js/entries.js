@@ -35,17 +35,26 @@ export function shareSelect(e, after) {
   }) }, cal && h('option', { value: 'default', selected: now === 'default' }, t('shareCal', { s: t('share.' + cal.share) })), shareLevels(e.share).map((k) => h('option', { value: k, selected: k === now }, t('share.' + k))));
 }
 
-/** Checkboxes for people, grouped by household. */
+/** Checkboxes for people. Every household is a block, the checkbox in its header stands for all of its members. */
 export function peoplePicker(selected, legend, hint, allowed = () => true, from = S.data.persons, locked = () => false) {
   const set = new Set(selected), el = h('fieldset.people', h('legend', legend), hint && h('small', hint));
-  const boxes = new Map();
-  const sync = () => { for (const [id, b] of boxes) b.checked = set.has(id); };
-  for (const [name, list] of households(from)) {
-    const ps = list.filter(allowed);
-    if (!ps.length) continue;
-    el.append(h('div.hh', name && ps.length > 1 && h('button.hhn', { type: 'button', onclick: () => { const free = ps.filter((p) => !locked(p)), on = !free.every((p) => set.has(p.id)); free.forEach((p) => (on ? set.add(p.id) : set.delete(p.id))); sync(); } }, name),
-      ps.map((p) => { const b = h('input', { type: 'checkbox', checked: set.has(p.id), disabled: locked(p), onchange: () => (b.checked ? set.add(p.id) : set.delete(p.id)) }); boxes.set(p.id, b); return h('label.pick', { '--c': p.color }, b, h('span', p.name)); })));
-  }
+  const syncs = [], sync = () => syncs.forEach((f) => f());
+  const pick = (p) => {
+    const b = h('input', { type: 'checkbox', disabled: locked(p), onchange: () => { if (b.checked) set.add(p.id); else set.delete(p.id); sync(); } });
+    syncs.push(() => { b.checked = set.has(p.id); });
+    return h('label.pick', { '--c': p.color }, b, h('span', p.name));
+  };
+  const block = (name, ps) => {
+    const free = ps.filter((p) => !locked(p)), count = h('small'), on = () => ps.filter((p) => set.has(p.id)).length;
+    const all = h('input', { type: 'checkbox', disabled: !free.length, onchange: () => { const add = !free.every((p) => set.has(p.id)); for (const p of free) if (add) set.add(p.id); else set.delete(p.id); sync(); } });
+    syncs.push(() => { all.checked = on() === ps.length; all.indeterminate = on() > 0 && on() < ps.length; count.textContent = t('someOf', { a: on(), n: ps.length }); });
+    return h('div.hh', h('label.hhn', all, h('b', name), count), h('div', ps.map(pick)));
+  };
+  const blocks = [], single = [];
+  for (const [name, list] of households(from)) { const ps = list.filter(allowed); if (name && ps.length > 1) blocks.push(block(name, ps)); else single.push(...ps); }
+  // People on their own share the last block. It needs no header if there is nothing to set it apart from.
+  if (single.length) blocks.push(single.length > 1 ? block(t(blocks.length ? 'others' : 'everyone'), single) : h('div.hh', blocks.length > 0 && h('p.hhn', h('b', t('others'))), h('div', pick(single[0]))));
+  el.append(h('div.hhs', blocks)); sync();
   el.get = () => [...set];
   return el;
 }

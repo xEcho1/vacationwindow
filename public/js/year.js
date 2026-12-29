@@ -81,29 +81,45 @@ export function yearView() {
     if (g.hol) { const w = g.hol.short.split(' '); kids = [kid([g.hol.name, g.hol.short, w.length > 1 ? w.map((x) => x[0]).join('') : g.hol.short.slice(0, 3)])]; }
     else kids = g.s.persons.map((id) => kid([person(id).name, short(id)], many ? person(id).color : null));
     const cls = g.hol ? 'hol' : `${soft ? 'r2' : 'r3'}${many ? ' many' : ''}${g.s.kind === 'vacation' ? ' trip' : ''}`;
-    const past = g.to < now ? ' past' : '', box = { '--w': x.to - x.from + 1, '--l': left, '--e2': right, '--r': x.j + 1, '--c': !g.hol && !many ? person(g.s.persons[0]).color : null };
-    const el = h('i.blk', { ...box, class: cls + past + (joinL ? ' jl' : '') + (joinR ? ' jr' : ''), '--rad': round }, x === g.host && kids);
+    const past = g.to < now ? ' past' : '', box = { '--w': x.to - x.from + 1, '--l': left, '--e2': right, '--r': x.j + 1, '--z': x.n, '--c': !g.hol && !many ? person(g.s.persons[0]).color : null };
+    const el = h('i.blk', { ...box, class: cls + past + (joinL ? ' jl' : '') + (joinR ? ' jr' : ''), '--rad': round }, x === g.host && (g.hol ? kids : h('span.nm', kids)));
     if (x === g.host) { blocks.push(el); if (!g.hol && g.s.title) { const name = kid([g.s.title]); name.className = 'ti'; el.title2 = name; } }
     // Inner corners of a step: where this segment's top or foot meets the side of a taller neighbour, a small curve fills the angle.
     const cuts = ['tl', 'tr', 'br', 'bl'].map((k, i) => (steps[i] !== null && steps[i] < 0 ? h('i', { class: k, '--cr': curve(steps[i]) }, fillet()) : null)).filter(Boolean);
     return [el, cuts.length > 0 && h('i.cut', { ...box, class: cls + past }, cuts)];
   };
-  // Full names and what it is where both fit, otherwise full names, then the short form, then the short form without padding, otherwise only the colours.
+  // The title is shown with full names or, for several people, with short ones, as long as that takes no more than two lines.
+  // Otherwise only the names: full, short, short with less and with no padding,
+  // and in the end a field in each person's colour with the short name, or its first letter, inside.
   const fit = () => {
     if (!root.offsetWidth) return;
     // Screens round the 1px day line to whole dots, so it can be thinner. Bars that cross it need its real width.
     const lane = root.querySelector('.lanes');
     if (lane) root.style.setProperty('--bw', (lane.parentElement.getBoundingClientRect().width - lane.getBoundingClientRect().width).toFixed(3) + 'px');
-    const over = (el, lv) => { const r = el.getBoundingClientRect(), p = (lv === 3 ? el.clientLeft : parseFloat(getComputedStyle(el).paddingLeft)) - 0.5; return [...el.children].some((b) => { const c = b.getBoundingClientRect(); return c.left < r.left + p || c.right > r.right - p || c.top < r.top - 0.5 || c.bottom > r.bottom + 0.5; }); };
-    for (const el of blocks) { el.classList.remove('tiny', 'snug'); for (const b of el.children) b.textContent = b.texts[0]; if (el.title2) el.append(el.title2); }
-    let todo = blocks.filter((el) => !el.title2 || over(el, 0));
+    const over = (el, lv) => { const r = el.getBoundingClientRect(), p = (lv > 2 ? el.clientLeft + (lv - 3) * 0.75 : parseFloat(getComputedStyle(el).paddingLeft)) - 0.5; return [...el.querySelectorAll('b')].some((b) => { const c = b.getBoundingClientRect(); return c.left < r.left + p || c.right > r.right - p || c.top < r.top - 0.5 || c.bottom > r.bottom + 0.5; }); };
+    const kidsOf = (el) => [...el.querySelectorAll('b')], write = (el, n) => { for (const b of kidsOf(el)) b.textContent = b.texts[Math.min(n, b.texts.length - 1)]; };
+    // A title may be cut short with dots, but only if most of it can still be read.
+    const titled = (el) => { const b = el.title2; return b.clientWidth >= 0.6 * b.scrollWidth && !over(el, 0) && new Set(kidsOf(el).map((c) => Math.round(c.getBoundingClientRect().top / 4))).size < 3; };
+    for (const el of blocks) { kidsOf(el).forEach((b) => b.classList.remove('no')); el.classList.remove('tiny', 'snug', 'bare', 'one'); write(el, 0); if (el.title2) el.append(el.title2); }
+    let todo = blocks.filter((el) => !el.title2 || !titled(el));
+    const group = todo.filter((el) => el.title2 && el.classList.contains('many'));
+    group.forEach((el) => write(el, 1));
+    const ok = new Set(group.filter(titled));
+    todo = todo.filter((el) => !ok.has(el));
     for (const el of todo) el.title2?.remove();
-    for (let lv = 0; lv < 4 && todo.length; lv++) {
+    for (let lv = 0; lv < 5 && todo.length; lv++) {
       if (lv === 3) todo.forEach((el) => el.classList.add('snug'));
-      for (const el of todo) for (const b of el.children) b.textContent = b.texts[Math.min(lv, b.texts.length - 1)];
+      if (lv === 4) todo.forEach((el) => el.classList.add('bare'));
+      for (const el of todo) write(el, lv);
       todo = todo.filter((el) => over(el, lv));
     }
-    todo.forEach((el) => el.classList.replace('snug', 'tiny'));
+    todo.forEach((el) => { el.classList.remove('snug', 'bare'); el.classList.add('tiny'); write(el, 1); });
+    const tight = (el) => { const r = document.createRange(); return kidsOf(el).some((b) => { r.selectNodeContents(b); return r.getBoundingClientRect().width > b.clientWidth - (el.classList.contains('one') ? 0 : 1); }); };
+    const people = todo.filter((el) => !el.classList.contains('hol'));
+    for (const cut of [(s) => [...s][0], () => '']) people.filter(tight).forEach((el) => { el.classList.add('one'); for (const b of kidsOf(el)) { b.textContent = cut(b.texts[1]); b.classList.toggle('no', !b.textContent); } });
+    // All parts of a striped bar show one pattern that starts at the same point, so it runs on across their edges.
+    const zero = root.getBoundingClientRect(), striped = [...root.querySelectorAll('.blk.r2,.cut.r2 svg')].map((el) => [el, el.getBoundingClientRect()]);
+    for (const [el, r] of striped) el.style.backgroundPosition = `${((zero.left - r.left) % 8).toFixed(2)}px ${((zero.top - r.top) % 8).toFixed(2)}px`;
   };
 
   const cell = (d) => {
