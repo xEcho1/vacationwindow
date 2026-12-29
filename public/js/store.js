@@ -3,7 +3,7 @@ import { today, parts, toDay, ymd } from './shared/dates.js';
 import { publicHolidays, SHORT } from './shared/holidays.js';
 import { spans } from './shared/busy.js';
 import { schoolRanges } from './shared/suggest.js';
-import { pick, setLang } from './i18n.js';
+import { pick, lang, setLang, deviceLang } from './i18n.js';
 
 export const S = {
   all: null,   // what the server sent
@@ -17,6 +17,7 @@ export const ui = {                       // what this browser currently shows
 };
 const listeners = new Set();
 export const onChange = (f) => listeners.add(f);
+export const offChange = (f) => listeners.delete(f);
 /** The data of one group: its people, their dates, its votes. Trips of the user's other groups count as dates. */
 export function scope(g) {
   const a = S.all;
@@ -43,11 +44,22 @@ export const at = (page) => (S.group ? `g-${S.group.id}${page ? '-' + page : ''}
 export const shareUrl = (hash) => `${S.all.baseUrl}/${hash ? '#' + hash : ''}`;
 export const changed = () => listeners.forEach((f) => f());
 
+/** The language chosen in the account, on every device. Until someone chooses one it is the language of the device. */
+let told = false;
+function useLang(me) {
+  if (me.langSet) { setLang(me.lang); return; }
+  let l = null; try { l = localStorage.getItem('uf-lang'); } catch { /* optional */ }
+  setLang(l || deviceLang());
+  if (told || (!l && me.lang === lang)) return;
+  told = true; // chosen before signing in, or only the language for emails
+  api('POST', '/me', l ? { lang } : { lang, device: true }).catch(() => { told = false; });
+}
+
 export async function refresh(force) {
   const d = await api('GET', '/state' + (S.all && !force ? '?rev=' + S.all.rev : ''));
   if (d.same) return false;
   S.all = d; openGroup(S.group?.id);
-  setLang(d.me.lang);
+  useLang(d.me);
   shorts = null;
   changed();
   return true;

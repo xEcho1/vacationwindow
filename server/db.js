@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS persons (
   state TEXT NOT NULL DEFAULT '', school INTEGER NOT NULL DEFAULT 0, works INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, role TEXT NOT NULL DEFAULT 'member',
-  lang TEXT NOT NULL DEFAULT 'de', password TEXT, webauthn_id TEXT NOT NULL,
+  lang TEXT NOT NULL DEFAULT 'de', lang_set INTEGER NOT NULL DEFAULT 0, -- 1: chosen by the user, 0: taken from their device
+  password TEXT, webauthn_id TEXT NOT NULL,
   person_id INTEGER UNIQUE REFERENCES persons(id) ON DELETE SET NULL,
   view TEXT NOT NULL DEFAULT '{}', created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (
@@ -128,6 +129,9 @@ if (all('PRAGMA table_info(persons)').some((c) => c.name === 'household')) tx(()
     ALTER TABLE entries DROP COLUMN private;
     ALTER TABLE calendars DROP COLUMN titles;`);
 });
+
+// Up to 1.5 nobody knew whether a language had been chosen. It follows the device until the user picks one.
+if (!all('PRAGMA table_info(users)').some((c) => c.name === 'lang_set')) db.exec('ALTER TABLE users ADD COLUMN lang_set INTEGER NOT NULL DEFAULT 0');
 
 const DEFAULTS = { title: 'Vacationwindow', states: [], requests: true };
 export const settings = () => ({

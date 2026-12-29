@@ -121,7 +121,7 @@ function details(s, close) {
     !trip && whyNot(e),
     e.src === 'trip' && h('p.dim', e.of ? t('ofGroup', { t: e.of }) : t('otherTrip')),
     e.cal ? field(t('ruleQ'), h('select', { onchange: guard(async (x) => { await act('POST', `/calendars/${e.cal}/rule`, { uid: e.uid, impact: x.target.value }); close(); toast(t('saved')); }) },
-      [['', '–'], ['default', t('ruleDefault')], ['blocked', t('blocked')], ['movable', t('movable')], ['info', t('info')], ['hidden', t('ruleHidden')]].map(([v, l]) => h('option', { value: v, disabled: !v, selected: v === (e.hidden ? 'hidden' : '') }, l)))) : null,
+      [['default', t('shareCal', { s: t(e.usual) })], ['blocked', t('blocked')], ['movable', t('movable')], ['info', t('info')], ['hidden', t('ruleHidden')]].map(([v, l]) => h('option', { value: v, selected: v === (e.rule || 'default') }, l)))) : null,
     e.cal && !e.hidden ? field(t('shareQ'), shareSelect(e, close)) : null,
   ];
 }

@@ -40,7 +40,7 @@ export async function tokenView(token, done) {
     const draw = () => frame(draw, h('h1', t('signIn')), h('p.err', t('e.' + e.code)), h('div.acts', h('button.main', { type: 'button', onclick: done }, t('signIn'))));
     return draw();
   }
-  setLang(i.lang); document.title = i.title;
+  document.title = i.title;
   if (i.kind === 'login') {
     const draw = () => frame(draw, h('h1', i.title), h('button.main.wide', { type: 'button', onclick: guard(async () => { await api('POST', '/token/accept', { token }); done(); }) }, t('confirmLogin', { e: i.email })));
     return draw();

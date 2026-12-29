@@ -26,6 +26,8 @@ const lang = (v) => (v === 'en' ? 'en' : 'de');
 const impact = (v) => (['blocked', 'movable', 'info'].includes(v) ? v : bad('bad_input'));
 /** Who sees what a date is: everyone in the user's groups, the household, or only the people on it. */
 const SHARES = ['all', 'house', 'me'];
+/** Parts of the introduction a user can have seen. */
+const TOUR = ['home', 'cal', 'set'];
 const share = (v) => (SHARES.includes(v) ? v : bad('bad_input'));
 const stateList = (v) => (Array.isArray(v) ? [...new Set(v.filter((s) => STATES[s]))] : []);
 const range = (b) => {
@@ -138,11 +140,11 @@ export function buildState(me) {
     const c = calBy.get(ev.calendar_id), rule = rules.get(c.id + '|' + ev.uid), own = c.user_id === me.id, ps = people2.get(c.id + '|' + ev.uid) || c.persons, vis = seen(ps);
     if (!vis.length || (rule === 'hidden' && !own)) continue;
     const lvl = shares.get(c.id + '|' + ev.uid) || c.share, show = own || ps.includes(me.person_id) || (lvl !== 'me' && some(ps, house)) || (lvl === 'all' && some(ps, titled));
-    const counts = rule === 'hidden' ? 'info' : rule || (ev.yearly || ev.timed ? 'info' : c.impact);
+    const usual = ev.yearly || ev.timed ? 'info' : c.impact, counts = rule === 'hidden' ? 'info' : rule || usual;
     if (!show && counts === 'info') continue;
     const assign = own ? 'any' : !show || !house.has(c.owner) || rule === 'hidden' ? '' : runs ? 'any' : 'self';
     entries.push({ id: 0, src: 'cal', cal: own ? c.id : 0, of: assign ? c.id : 0, uid: assign ? ev.uid : undefined, assign, title: show ? ev.title : '', note: '', start: ev.start, end: ev.end,
-      impact: counts, hidden: rule === 'hidden', share: show ? lvl : '', shareSet: own && shares.has(c.id + '|' + ev.uid), own, yearly: false, persons: vis, editable: false });
+      impact: counts, rule: own ? rule || '' : undefined, usual: own ? usual : undefined, hidden: rule === 'hidden', share: show ? lvl : '', shareSet: own && shares.has(c.id + '|' + ev.uid), own, yearly: false, persons: vis, editable: false });
   }
   const votes = Map.groupBy(all('SELECT * FROM proposal_persons'), (r) => r.proposal_id);
   // Agreed trips of groups the user is not in: only that these people are busy.
@@ -166,7 +168,7 @@ export function buildState(me) {
   const set = settings();
   const out = {
     rev: rev(),
-    me: { id: me.id, email: me.email, role: me.role, lang: me.lang, person: me.person_id, household: (me.household_id && get('SELECT name FROM households WHERE id = ?', me.household_id)?.name) || '', view: { states: set.states, school: true, public: true, share: 'all', ...JSON.parse(me.view) },
+    me: { id: me.id, email: me.email, role: me.role, lang: me.lang, langSet: !!me.lang_set, person: me.person_id, household: (me.household_id && get('SELECT name FROM households WHERE id = ?', me.household_id)?.name) || '', view: { states: set.states, school: true, public: true, share: 'all', tour: [], ...JSON.parse(me.view) },
       hasPassword: !!me.password, passkeys: all('SELECT id, name, created FROM passkeys WHERE user_id = ? ORDER BY created', me.id) },
     settings: { title: set.title, states: set.states, requests: set.requests }, baseUrl: cfg.baseUrl, smtp: !!cfg.smtp,
     groups: groups.map((g) => ({ id: g.id, title: g.title, titles: !!g.titles, by: g.by || '', editable: runsGroup(me, g), persons: g.persons, pending: g.pending.filter((p) => admin || people.has(p)), sharedUpTo: g.shared })),
@@ -408,8 +410,9 @@ export const routes = {
   /* ----- own account ----- */
   'GET /api/state': { fn: ({ me, query }) => (query.get('rev') === rev() ? { same: true } : buildState(me)) },
   'POST /api/me': { fn({ me, body }) {
-    if (body.lang) run('UPDATE users SET lang = ? WHERE id = ?', lang(body.lang), me.id);
-    if (body.view) run('UPDATE users SET view = ? WHERE id = ?', JSON.stringify({ states: stateList(body.view.states), school: !!body.view.school, public: !!body.view.public, share: SHARES.includes(body.view.share) ? body.view.share : 'all' }), me.id);
+    // device: the language of the device, only used for emails and only until the user chooses one
+    if (body.lang) run(`UPDATE users SET lang = ?, lang_set = ? WHERE id = ?${body.device ? ' AND lang_set = 0' : ''}`, lang(body.lang), body.device ? 0 : 1, me.id);
+    if (body.view) run('UPDATE users SET view = ? WHERE id = ?', JSON.stringify({ states: stateList(body.view.states), school: !!body.view.school, public: !!body.view.public, share: SHARES.includes(body.view.share) ? body.view.share : 'all', tour: TOUR.filter((k) => (Array.isArray(body.view.tour) ? body.view.tour : JSON.parse(me.view).tour || []).includes(k)) }), me.id);
     bump();
   } },
   'POST /api/me/password': { async fn({ me, body, req }) {

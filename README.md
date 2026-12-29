@@ -45,6 +45,9 @@ Variables that are not in `docker-compose.yml` have to be added there under `env
 
 ## How access works
 
+- To enter several days, drag over them with the mouse in the year or month view. On a phone, press and hold a day, then move your finger.
+- The language follows the device until someone uses the DE / EN switch at the top. That choice is saved in the account and applies on every device, and for emails.
+- New users see a short tour of the calendar and the settings. It can be repeated under Settings, where a search finds every setting.
 - An admin invites by email. The link is personal, works once and expires after 14 days.
 - New people can ask for an invitation on the sign-in page. Nothing happens until an admin accepts. This can be turned off.
 - After that people sign in with a passkey, a password or a one-time link by email, and stay signed in for 180 days on that device.
@@ -54,7 +57,7 @@ Variables that are not in `docker-compose.yml` have to be added there under `env
 - Everyone votes for themselves, and for people without an account in their household, such as children. Admins cannot vote for others.
 - People in a household can edit each other's dates. Each household has one admin, who invites people and accepts requests to join, and can hand this role over. Everyone picks a household from a list or adds a new one. All signed-in users see the names of the households in that list, but not who is in them.
 - Everyone can add themselves to the dates of others in their household, or take themselves off again, and the same for people without an account. The household's admin, and whoever a date belongs to, can put anyone on it. This also works for single events of connected calendars, within the household. Dates whose title is hidden from you cannot be changed.
-- For each date, including events from connected calendars, you choose who sees what it is: your groups, only your household, or only the people on it. Everyone else sees "Busy", and does not see info-only dates at all. Setup > "What I share" lists all your coming dates.
+- For each date, including events from connected calendars, you choose who sees what it is: your groups, only your household, or only the people on it. Everyone else sees "Busy", and does not see info-only dates at all. Settings > "What I share" lists all your coming dates.
 - Admins of the site can edit dates that are shared with groups, but do not see hidden titles and cannot put people with an account into a household.
 
 ## Calendars

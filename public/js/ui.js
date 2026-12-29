@@ -21,7 +21,7 @@ export function h(sel, props, ...kids) {
 const ICONS = {
   plus: 'M12 5v14M5 12h14', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', close: 'M6 6l12 12M18 6L6 18', year: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
   group: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20c0-4 2.5-6 6-6s6 2 6 6M16 4.5a3.5 3.5 0 0 1 0 6M17 14.3c2.6.6 4 2.5 4 5.7',
-  votes: 'M4 12l5 5L20 6', changes: 'M4 7h16M4 12h16M4 17h10', setup: 'M4 8h9M17 8h3M15 5.5v5M4 16h3M11 16h9M9 13.5v5', share: 'M4 20l1.3-4A8 8 0 1 1 8.5 19zM9 11h6M9 14h4', copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  votes: 'M4 12l5 5L20 6', changes: 'M4 7h16M4 12h16M4 17h10', find: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20', settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.8 1.17V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-2.9-1.08l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.2 14H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-2.72l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.2V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.8 1.18l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.8 10H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z', share: 'M4 20l1.3-4A8 8 0 1 1 8.5 19zM9 11h6M9 14h4', copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
 };
 export function icon(n) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');

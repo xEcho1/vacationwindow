@@ -80,5 +80,5 @@ export function householdSection() {
     open,
     h('div.acts', h('button.quiet.red', { type: 'button', onclick: guard(async () => { if (await ask([t('hhLeaveQ', { t: own.name }), next && t('hhLeaveHead', { n: accounts.filter((p) => p.id !== me.person).length > 1 ? t('hhNext') : next.name })].filter(Boolean).join(' '), t('hhLeave'))) await act('POST', '/household/leave'); }) }, t('hhLeave')),
       own.editable && h('button', { type: 'button', onclick: rename }, t('hhRename')), own.editable && h('button', { type: 'button', onclick: invite }, icon('plus'), t('hhInvite'))),
-    h('details', h('summary', t('hhSwitch')), pickForm())];
+    h('h3.gap', t('hhSwitch')), pickForm()];
 }

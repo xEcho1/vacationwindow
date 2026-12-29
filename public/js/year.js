@@ -7,6 +7,7 @@ import { S, ui, shown, showSchool, calendarInfo, schoolIn, vacations, yearSpan, 
 import { freePeriods, needsLeave, kindText } from './free.js';
 import { openDay, openEntry } from './entries.js';
 import { openMonth } from './month.js';
+import { selectDays } from './select.js';
 
 /** The angle between two parts of a bar, outside a quarter circle. It reaches a little into the bar so no gap can show. */
 function fillet() {
@@ -82,23 +83,25 @@ export function yearView() {
     const cls = g.hol ? 'hol' : `${soft ? 'r2' : 'r3'}${many ? ' many' : ''}${g.s.kind === 'vacation' ? ' trip' : ''}`;
     const past = g.to < now ? ' past' : '', box = { '--w': x.to - x.from + 1, '--l': left, '--e2': right, '--r': x.j + 1, '--c': !g.hol && !many ? person(g.s.persons[0]).color : null };
     const el = h('i.blk', { ...box, class: cls + past + (joinL ? ' jl' : '') + (joinR ? ' jr' : ''), '--rad': round }, x === g.host && kids);
-    if (x === g.host) blocks.push(el);
+    if (x === g.host) { blocks.push(el); if (!g.hol && g.s.title) { const name = kid([g.s.title]); name.className = 'ti'; el.title2 = name; } }
     // Inner corners of a step: where this segment's top or foot meets the side of a taller neighbour, a small curve fills the angle.
     const cuts = ['tl', 'tr', 'br', 'bl'].map((k, i) => (steps[i] !== null && steps[i] < 0 ? h('i', { class: k, '--cr': curve(steps[i]) }, fillet()) : null)).filter(Boolean);
     return [el, cuts.length > 0 && h('i.cut', { ...box, class: cls + past }, cuts)];
   };
-  // Full names where they fit, otherwise the short form, then the short form without padding, otherwise only the colours.
+  // Full names and what it is where both fit, otherwise full names, then the short form, then the short form without padding, otherwise only the colours.
   const fit = () => {
     if (!root.offsetWidth) return;
     // Screens round the 1px day line to whole dots, so it can be thinner. Bars that cross it need its real width.
     const lane = root.querySelector('.lanes');
     if (lane) root.style.setProperty('--bw', (lane.parentElement.getBoundingClientRect().width - lane.getBoundingClientRect().width).toFixed(3) + 'px');
-    let todo = blocks;
-    todo.forEach((el) => el.classList.remove('tiny', 'snug'));
+    const over = (el, lv) => { const r = el.getBoundingClientRect(), p = (lv === 3 ? el.clientLeft : parseFloat(getComputedStyle(el).paddingLeft)) - 0.5; return [...el.children].some((b) => { const c = b.getBoundingClientRect(); return c.left < r.left + p || c.right > r.right - p || c.top < r.top - 0.5 || c.bottom > r.bottom + 0.5; }); };
+    for (const el of blocks) { el.classList.remove('tiny', 'snug'); for (const b of el.children) b.textContent = b.texts[0]; if (el.title2) el.append(el.title2); }
+    let todo = blocks.filter((el) => !el.title2 || over(el, 0));
+    for (const el of todo) el.title2?.remove();
     for (let lv = 0; lv < 4 && todo.length; lv++) {
       if (lv === 3) todo.forEach((el) => el.classList.add('snug'));
       for (const el of todo) for (const b of el.children) b.textContent = b.texts[Math.min(lv, b.texts.length - 1)];
-      todo = todo.filter((el) => { const r = el.getBoundingClientRect(), p = (lv === 3 ? el.clientLeft : parseFloat(getComputedStyle(el).paddingLeft)) - 0.5; return [...el.children].some((b) => { const c = b.getBoundingClientRect(); return c.left < r.left + p || c.right > r.right - p || c.top < r.top - 0.5 || c.bottom > r.bottom + 0.5; }); });
+      todo = todo.filter((el) => over(el, lv));
     }
     todo.forEach((el) => el.classList.replace('snug', 'tiny'));
   };
@@ -147,14 +150,8 @@ export function yearView() {
   document.fonts?.ready.then(fit);
   const dayOf = (e) => { const b = e.target.closest?.('.day'); return b ? +b.dataset.d : null; };
 
-  // Mouse: drag over several days to enter a period. Touch and keyboard: open the day.
-  let start = null, end = null, dragged = false;
-  const paint = () => root.querySelectorAll('.day').forEach((c) => c.classList.toggle('sel', start !== null && end !== null && dragged && +c.dataset.d >= Math.min(start, end) && +c.dataset.d <= Math.max(start, end)));
-  root.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' && e.button === 0) { start = end = dayOf(e); dragged = false; } });
-  root.addEventListener('pointerover', (e) => { if (start === null || !(e.buttons & 1)) return; const d = dayOf(e); if (d !== null && d !== end) { end = d; dragged = true; paint(); } });
-  root.addEventListener('pointerup', () => { if (start !== null && dragged && start !== end) openEntry(null, { start: Math.min(start, end), end: Math.max(start, end) }); start = null; paint(); });
-  root.addEventListener('pointerleave', () => { start = null; paint(); });
-  root.addEventListener('click', (e) => { const d = dayOf(e); if (d !== null && !dragged) openDay(d); dragged = false; });
+  selectDays(root, '.day', (start, end) => openEntry(null, { start, end }));
+  root.addEventListener('click', (e) => { const d = dayOf(e); if (d !== null) openDay(d); });
   root.addEventListener('keydown', (e) => {
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key], d = dayOf(e);
     if (!step || d === null) return;

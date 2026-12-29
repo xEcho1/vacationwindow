@@ -6,7 +6,7 @@ let n = 100;
 const E = (persons, title, start, end, impact = 'blocked', x = {}) => ({ id: ++n, src: 'own', title, note: '', start, end, impact, share: 'all', yearly: false, persons, by: persons[0], ...x });
 const cal = (persons, title, start, end, impact = 'blocked', x = {}) => ({ id: 0, src: 'cal', by: persons[0], uid: title, title, note: '', start, end, impact, yearly: false, persons, editable: false, ...x });
 let speak = null; try { speak = localStorage.getItem('uf-lang'); } catch { /* optional */ }
-speak ||= navigator.language.startsWith('de') ? 'de' : 'en';
+speak ||= (navigator.languages || [navigator.language]).map((l) => l.slice(0, 2)).find((l) => l === 'de' || l === 'en') || 'en';
 const en = speak === 'en';
 const words = new Map(); // made-up texts in both languages, so they follow the language switch
 const T = (de, e) => { words.set(de, [de, e]); words.set(e, [de, e]); return en ? e : de; };
@@ -46,6 +46,7 @@ const S = {
     invites: [], requests: [{ id: 1, email: 'lena@example.org', name: 'Lena', message: T('Darf ich auch rein?', 'Can I join too?'), lang: 'de' }] },
 };
 let rev = 1, uid = 1;
+let seenTour = []; try { seenTour = JSON.parse(localStorage.getItem('uf-demo-tour')) || []; } catch { /* optional */ } // the demo shows the introduction once per browser
 const views = {}; // the user's own display settings
 const fail = (code) => { throw Object.assign(new Error(code), { code }); };
 const P1 = (id) => S.persons.find((x) => x.id === id), G = (id) => S.groups.find((g) => g.id === id) || fail('not_found');
@@ -59,7 +60,8 @@ const runsHouse = (hid) => { const u = headOf(hid); return u ? u.id === uid : ad
 const me = () => {
   const u = S.admin.users.find((x) => x.id === uid);
   views[uid] ||= { view: { states: [...S.settings.states], school: true, public: true, share: 'all' } };
-  return { id: uid, email: u.email, role: u.role, person: u.person, hid: P1(u.person).hid, household: hname(P1(u.person).hid), hasPassword: false, passkeys: [], lang: speak, ...views[uid] };
+  views[uid].view.tour = seenTour;
+  return { id: uid, email: u.email, role: u.role, person: u.person, hid: P1(u.person).hid, household: hname(P1(u.person).hid), hasPassword: false, passkeys: [], lang: speak, langSet: true, ...views[uid] };
 };
 const admin = () => me().role === 'admin';
 const mine = (id) => { const m = me(); return id === m.person || (!!m.hid && P1(id)?.hid === m.hid); };
@@ -99,7 +101,7 @@ function state() {
   const seen = (ps) => ps.filter((p) => people.has(p)), name = (u) => P1(S.admin.users.find((x) => x.id === u)?.person)?.name || '';
   const entries = S.entries.filter((e) => seen(e.persons).length && !(e.hidden && e.by !== m.person)).map((e) => {
     const lvl = level(e), own = owns(e), show = isOn(e) || (lvl !== 'me' && some(e.persons, house)) || (lvl === 'all' && some(e.persons, titled));
-    return { ...e, cal: e.src === 'cal' && e.by === m.person ? 1 : 0, title: show ? e.title : '', note: show ? e.note : '', share: show ? lvl : '', shareSet: e.src === 'cal' && !!e.share, own, show, assign: show ? assignLevel(e) : '', of: 1, persons: seen(e.persons), editable: show && mayEdit(e) };
+    return { ...e, cal: e.src === 'cal' && e.by === m.person ? 1 : 0, title: show ? e.title : '', note: show ? e.note : '', share: show ? lvl : '', shareSet: e.src === 'cal' && !!e.share, own, show, rule: e.rule || '', usual: e.usual || e.impact, assign: show ? assignLevel(e) : '', of: 1, persons: seen(e.persons), editable: show && mayEdit(e) };
   }).filter((e) => e.show || e.impact !== 'info');
   for (const p of S.proposals) if (p.status === 'fixed' && !own.some((g) => g.id === p.group)) {
     const vis = seen(p.persons.filter((x) => p.votes[x] !== 'no'));
@@ -205,13 +207,13 @@ globalThis.ufDemo = async (method, path, body = {}) => {
   if (p === 'calendars') {
     if (sub === 'assign') { const e = S.entries.find((x) => x.src === 'cal' && (x.uid === body.uid || tr(x.uid) === body.uid)); if (!e || !assignLevel(e)) fail('not_found'); e.persons = assigned(e, body.persons); return {}; }
     if (sub === 'share') { for (const e of S.entries) if (e.uid === body.uid) e.share = body.share === 'default' ? undefined : body.share; return {}; }
-    if (sub === 'rule') { for (const e of S.entries) if (e.uid === body.uid) { e.hidden = body.impact === 'hidden'; e.impact = e.hidden ? 'info' : body.impact === 'default' ? 'blocked' : body.impact; } return {}; }
+    if (sub === 'rule') { for (const e of S.entries) if (e.uid === body.uid) { e.hidden = body.impact === 'hidden'; e.usual ??= e.impact; e.rule = body.impact === 'default' ? '' : body.impact; e.impact = e.hidden ? 'info' : e.rule || e.usual; } return {}; }
     if (method === 'DELETE') { S.calendars = S.calendars.filter((c) => c.id !== num); S.entries = S.entries.filter((e) => e.src !== 'cal' || e.by !== 1); return {}; }
     if (method === 'PUT') { Object.assign(S.calendars.find((c) => c.id === num), body); return {}; }
     if (sub === 'sync') { S.calendars.find((c) => c.id === num).synced = Date.now(); return {}; }
     fail('demo');
   }
-  if (p === 'me' && !id) { if (body.lang) speak = body.lang; if (body.view) views[uid].view = body.view; return {}; }
+  if (p === 'me' && !id) { if (body.lang) speak = body.lang; if (body.view) { views[uid].view = body.view; seenTour = body.view.tour || seenTour; try { localStorage.setItem('uf-demo-tour', JSON.stringify(seenTour)); } catch { /* optional */ } } return {}; }
   if (p === 'admin' && !admin()) fail('not_allowed');
   if (p === 'admin' && id === 'settings') { Object.assign(S.settings, body); return {}; }
   if (p === 'admin' && id === 'invites') { S.admin.requests = S.admin.requests.filter((r) => r.email !== body.email); return { sent: true }; }

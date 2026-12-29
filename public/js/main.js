@@ -1,11 +1,12 @@
 import { h, icon, toast, errorText, guard } from './ui.js';
-import { t, lang, setLang } from './i18n.js';
+import { t, lang, setLang, deviceLang } from './i18n.js';
 import { S, ui, act, refresh, onChange, changed, short, at, openGroup } from './store.js';
 import { yearView, legend } from './year.js';
 import { freeBar } from './free.js';
 import { openEntry } from './entries.js';
 import { votesPanel, changesPanel } from './panels.js';
-import { setupView } from './setup.js';
+import { setupView, resetFind } from './setup.js';
+import { maybeTour } from './tour.js';
 import { homeView, openGroupInfo } from './groups.js';
 import { signInView, tokenView } from './auth.js';
 
@@ -18,7 +19,7 @@ function route() {
   const x = location.hash.slice(1), g = /^g-(\d+)(?:-(\w+))?$/.exec(x), p = /^p-(\d+)$/.exec(x), v = p && S.all.proposals.find((q) => q.id === +p[1]);
   focusId = v ? v.id : null;
   openGroup(v ? v.group : g ? +g[1] : 0);
-  if (['setup', 'members'].includes(x)) ui.view = 'setup';
+  if (['settings', 'setup', 'members'].includes(x)) ui.view = 'setup'; // setup: links from before 1.5
   else if (!S.group) ui.view = 'home';
   else if (v) { ui.view = tab = 'votes'; ui.year = +v.start.slice(0, 4); }
   else if (TABS.includes(g[2])) ui.view = tab = g[2];
@@ -44,12 +45,13 @@ const panel = () => (tab === 'changes' ? changesPanel() : votesPanel(focusId));
 function render() {
   const setup = ui.view === 'setup', home = ui.view === 'home', keep = document.querySelector('.side')?.scrollTop || 0;
   if (S.group) back = S.group.id;
+  if (!setup) resetFind();
   document.title = S.group ? `${S.group.title}, ${S.all.settings.title}` : S.all.settings.title;
   app.replaceChildren(h('div.shell', { 'data-view': setup ? 'setup' : ui.view },
     h('header.top',
       h('div.brand', h('a.tohome', { href: '#', title: t('allGroups') }, S.group ? h('span.btn.icon', { role: 'img', 'aria-label': t('allGroups') }, icon('left')) : h('i.logo', { 'aria-hidden': 'true' }), h('h1', S.group?.title || S.all.settings.title))),
       !setup && h('div.ynav', h('button.icon', { type: 'button', 'aria-label': t('prevYear'), onclick: () => setYear(ui.year - 1) }, icon('left')), h('b', { 'aria-live': 'polite' }, String(ui.year)), h('button.icon', { type: 'button', 'aria-label': t('nextYear'), onclick: () => setYear(ui.year + 1) }, icon('right'))),
-      h('div.tacts', langToggle(), setup ? h('button.ghost', { type: 'button', onclick: () => go(S.all.groups.some((g) => g.id === back) ? 'g-' + back : '') }, t('back')) : [S.group && h('button.sun', { type: 'button', onclick: () => openEntry() }, icon('plus'), t('addEntry')), S.group && h('button.ghost', { type: 'button', 'aria-label': t('group'), onclick: openGroupInfo }, icon('group'), h('span', t('group'))), h('button.ghost', { type: 'button', 'aria-label': t('setup'), onclick: () => go('setup') }, icon('setup'), h('span', t('setup')))])),
+      h('div.tacts', langToggle(), setup ? h('button.ghost.back', { type: 'button', 'aria-label': t('back'), title: t('back'), onclick: () => go(S.all.groups.some((g) => g.id === back) ? 'g-' + back : '') }, icon('close'), h('span', t('back'))) : [S.group && h('button.sun', { type: 'button', onclick: () => openEntry() }, icon('plus'), t('addEntry')), S.group && h('button.ghost', { type: 'button', 'aria-label': t('group'), onclick: openGroupInfo }, icon('group'), h('span', t('group'))), h('button.ghost.gear', { type: 'button', 'aria-label': t('setup'), title: t('setup'), onclick: () => go('settings') }, icon('settings'), h('span', t('setup')))])),
     S.group && !setup && peopleKey(),
     setup ? setupView() : home ? homeView() : h('div.cols',
       h('main.cal', S.data.persons.length > 0 && freeBar(), legend(), !S.data.entries.length && h('p.hello', t('hello')), yearView()),
@@ -77,23 +79,24 @@ async function load() {
     route(); render();
     if (location.hash === '#members') document.getElementById('s-members')?.scrollIntoView();
     if (focusId) document.getElementById('p-' + focusId)?.scrollIntoView({ block: 'center' });
+    maybeTour();
   } catch (e) {
     if (e.status === 401) { await signInView(load); return; }
     app.replaceChildren(h('main.gate', h('div.pane'), h('div.gbox', h('p.err', errorText(e)), h('div.acts', h('button.main', { type: 'button', onclick: load }, 'OK')))));
     if (!e.code) throw e;
   }
 }
-addEventListener('hashchange', () => { if (!S.data) return; route(); render(); if (ui.view !== 'year') scrollTo(0, 0); if (focusId) document.getElementById('p-' + focusId)?.scrollIntoView({ block: 'center' }); });
+addEventListener('hashchange', () => { if (!S.data) return; route(); render(); if (ui.view !== 'year') scrollTo(0, 0); if (focusId) document.getElementById('p-' + focusId)?.scrollIntoView({ block: 'center' }); maybeTour(); });
 
 // Others may have changed something: look every minute and when the page is opened again.
 const poll = async () => {
-  if (!S.data || document.hidden || document.querySelector('dialog') || document.activeElement?.closest?.('.side, .setup, .freebar') && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if (!S.data || document.hidden || document.querySelector('dialog, .selecting') || document.activeElement?.closest?.('.side, .setup, .freebar') && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
   try { await refresh(); } catch (e) { if (e.status === 401) location.reload(); }
 };
 setInterval(poll, 60000);
 document.addEventListener('visibilitychange', poll);
 
 let l = null; try { l = localStorage.getItem('uf-lang'); } catch { /* optional */ }
-setLang(l || (navigator.language.startsWith('de') ? 'de' : 'en'));
+setLang(l || deviceLang());
 const token = location.pathname === '/start' && location.hash.slice(1);
 if (token) { history.replaceState(null, '', '/start'); tokenView(token, () => { history.replaceState(null, '', '/'); load(); }).catch((e) => toast(errorText(e))); } else load();

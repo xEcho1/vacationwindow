@@ -295,6 +295,28 @@ test('people on a date: everyone for themselves, the household admin for anyone,
   await tom.ok('POST', '/household/leave'); assert.deepEqual((await who(mia, '03-10')).sort(), [mi, j].sort());
   await mia.ok('DELETE', '/calendars/' + cal.id); await mia.ok('DELETE', '/persons/' + kid);
 });
+test('calendar events tell how they count, the tour remembers what was seen', async () => {
+  const mi = (await mia.state()).me.person, cal = await mia.ok('POST', '/calendars', { name: 'Datei', persons: [mi], impact: 'movable', share: 'house', file: ICS });
+  const ev = async (c) => (await c.state()).entries.find((x) => x.uid === 'a' && x.persons.includes(mi));
+  let e = await ev(mia); assert.deepEqual([e.impact, e.rule, e.usual], ['movable', '', 'movable']);
+  await mia.ok('POST', `/calendars/${cal.id}/rule`, { uid: 'a', impact: 'blocked' });
+  e = await ev(mia); assert.deepEqual([e.impact, e.rule, e.usual], ['blocked', 'blocked', 'movable']);
+  assert.equal((await ev(admin)).rule, undefined); // the rule is only the owner's business
+  await mia.ok('POST', `/calendars/${cal.id}/rule`, { uid: 'a', impact: 'hidden' });
+  e = await ev(mia); assert.deepEqual([e.hidden, e.rule], [true, 'hidden']);
+  await mia.ok('POST', `/calendars/${cal.id}/rule`, { uid: 'a', impact: 'default' }); assert.equal((await ev(mia)).rule, '');
+  await mia.ok('DELETE', '/calendars/' + cal.id);
+  const v = (await mia.state()).me.view; assert.deepEqual(v.tour, []);
+  await mia.ok('POST', '/me', { view: { ...v, tour: ['set', 'home', 'nix'] } }); assert.deepEqual((await mia.state()).me.view.tour, ['home', 'set']);
+  const { tour, ...old } = v; await mia.ok('POST', '/me', { view: old }); assert.deepEqual((await mia.state()).me.view.tour, ['home', 'set']); // a page from before the tour does not reset it
+});
+test('language: follows the device until someone chooses one', async () => {
+  const me = async () => { const m = (await mia.state()).me; return [m.lang, m.langSet]; };
+  assert.equal((await me())[1], false);
+  await mia.ok('POST', '/me', { lang: 'en', device: true }); assert.deepEqual(await me(), ['en', false]);
+  await mia.ok('POST', '/me', { lang: 'de' }); assert.deepEqual(await me(), ['de', true]);
+  await mia.ok('POST', '/me', { lang: 'en', device: true }); assert.deepEqual(await me(), ['de', true]); // a device in another language changes nothing
+});
 test('households: request, invitation, one admin, switching and leaving', async () => {
   const neu = new Client(), [j, mi, an] = (await Promise.all([admin, mia, anna].map((c) => c.state()))).map((s) => s.me.person), H = Object.fromEntries((await mia.state()).households.map((h) => [h.name, h.id]));
   const mk = await admin.ok('POST', '/admin/invites', { email: 'gast@example.org', name: 'Gast', household: H['Köln'] }); // not the household of the inviting admin
